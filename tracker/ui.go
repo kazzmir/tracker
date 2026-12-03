@@ -110,6 +110,7 @@ type SystemInterface interface {
     SetGlobalVolume(int)
     startExport(float64, audioexport.Format) (*exportJob, error)
     playExport(exportResult) error
+    exportPosition() time.Duration
     stopExport()
 }
 

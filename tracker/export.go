@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode"
 
 	"github.com/hajimehoshi/ebiten/v2/audio"
@@ -117,6 +118,13 @@ func (engine *Engine) stopExportPreview() {
 			channel.Play()
 		}
 	}
+}
+
+func (system *System) exportPosition() time.Duration {
+	if preview := system.engine.preview; preview != nil {
+		return preview.Position()
+	}
+	return 0
 }
 
 func (system *System) stopExport() { system.engine.stopExportPreview() }

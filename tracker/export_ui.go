@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"strconv"
 	"strings"
+	"time"
 
 	uiimage "github.com/ebitenui/ebitenui/image"
 	"github.com/ebitenui/ebitenui/widget"
@@ -148,9 +149,23 @@ func makeExportWindow(system SystemInterface, face *text.Face, image *widget.But
 	actions.AddChild(saveButton)
 	actions.AddChild(button("Close", closeWindow))
 	contents.AddChild(actions)
+
+	var elapsed *widget.Text
+	lastSecond := 0
+	elapsed = widget.NewText(
+		widget.TextOpts.Text("Preview elapsed: 0:00", face, color.White),
+		widget.TextOpts.WidgetOpts(widget.WidgetOpts.OnUpdate(func(widget.HasWidget) {
+			seconds := max(0, int(system.exportPosition()/time.Second))
+			if seconds != lastSecond {
+				elapsed.Label = fmt.Sprintf("Preview elapsed: %d:%02d", seconds/60, seconds%60)
+				lastSecond = seconds
+			}
+		})),
+	)
+	contents.AddChild(elapsed)
 	refresh()
 
 	window = widget.NewWindow(widget.WindowOpts.Contents(contents), widget.WindowOpts.TitleBar(title, 28),
-		widget.WindowOpts.MinSize(450, 230), widget.WindowOpts.Modal(), widget.WindowOpts.Draggable())
+		widget.WindowOpts.MinSize(450, 250), widget.WindowOpts.Modal(), widget.WindowOpts.Draggable())
 	return window, closeWindow
 }
