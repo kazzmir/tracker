@@ -28,6 +28,23 @@ func TestProTrackerLoopAndPatternDelay(t *testing.T) {
 	}
 }
 
+func TestLoopingPCMLeavesPlaybackUntouched(t *testing.T) {
+	file := &ModFile{Channels: 2, SongLength: 1, Orders: []byte{0}, Patterns: []Pattern{{Rows: []Row{{}, {}}}}}
+	live := MakePlayer(file, 48000)
+	live.Update(0.15)
+	row, tick, framesLeft := live.CurrentRow, live.tick, live.framesLeft
+	live.SetOnChangeRow(func(int) { t.Fatal("offline render called a live playback callback") })
+
+	// The two rows last 0.24 seconds, so this must advance past one pass.
+	want := int64(48000 * 8)
+	if n, err := io.CopyN(io.Discard, live.NewLoopingPCM(48000), want); err != nil || n != want {
+		t.Fatalf("looping render read %d bytes, want %d: %v", n, want, err)
+	}
+	if live.CurrentRow != row || live.tick != tick || live.framesLeft != framesLeft {
+		t.Fatal("offline render advanced live playback")
+	}
+}
+
 func TestTickTimingAndPatternBreak(t *testing.T) {
 	file := &ModFile{Channels: 2, SongLength: 2, Orders: []byte{0, 1}, Patterns: []Pattern{
 		{Rows: []Row{{Notes: []Note{{EffectNumber: EffectPatternBreak, EffectParameter: 1}, {EffectNumber: EffectSetSpeed, EffectParameter: 127}}}}},

@@ -15,6 +15,7 @@ import (
     "cmp"
 
     "github.com/kazzmir/tracker/common"
+    "github.com/kazzmir/tracker/internal/audioexport"
 
     "github.com/hajimehoshi/ebiten/v2"
     "github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -39,6 +40,8 @@ type UIHooks struct {
     UpdateSpectrum func(active bool, gain, elapsed float64)
     ToggleOscilloscopes func()
     ToggleMainView func()
+    ExportOpen func() bool
+    CloseExport func()
 }
 func loadFont(size float64) (text.Face, error) {
     source, err := text.NewGoTextFaceSource(bytes.NewReader(FuturaTTF))
@@ -105,6 +108,10 @@ type SystemInterface interface {
     LoadSong(name string)
     GetGlobalVolume() int
     SetGlobalVolume(int)
+    startExport(float64, audioexport.Format) (*exportJob, error)
+    playExport(exportResult) error
+    exportPosition() time.Duration
+    stopExport()
 }
 
 func ptr[T any](v T) *T {
@@ -461,6 +468,7 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
     }
 
     windowActive := false
+    var closeExport func()
     makeLoadWindow := func() *widget.Window {
         var window *widget.Window
         windowContainer := widget.NewContainer(
@@ -829,6 +837,26 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
         }),
     ))
 
+    moreInfoContainer.AddChild(widget.NewButton(
+        widget.ButtonOpts.Image(buttonImage),
+        widget.ButtonOpts.Text("Export Audio", &face, &widget.ButtonTextColor{Idle: color.White}),
+        widget.ButtonOpts.TabOrder(-1),
+        widget.ButtonOpts.TextPadding(&widget.Insets{Left: 10, Top: 5, Bottom: 5, Right: 10}),
+        widget.ButtonOpts.ClickedHandler(func (*widget.ButtonClickedEventArgs) {
+            if closeExport != nil || (windowActive && pauseWindow == nil) {
+                return
+            }
+            window, closeWindow := makeExportWindow(system, &face, buttonImage, func() {
+                windowActive = pauseWindow != nil
+                closeExport = nil
+            })
+            closeExport = closeWindow
+            windowActive = true
+            window.SetLocation(image.Rect(80, 35, 530, 265))
+            ui.AddWindow(window)
+        }),
+    ))
+
     oscilloscopes := widget.NewContainer(
         widget.ContainerOpts.Layout(widget.NewRowLayout(
             widget.RowLayoutOpts.Direction(widget.DirectionHorizontal),
@@ -1001,6 +1029,12 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
         },
         UpdateSpectrum: updateSpectrum,
         ToggleMainView: changeMainView,
+        ExportOpen: func() bool { return closeExport != nil },
+        CloseExport: func() {
+            if closeExport != nil {
+                closeExport()
+            }
+        },
     }
 
     uiHooks.UpdateRow(0)

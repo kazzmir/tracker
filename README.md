@@ -19,6 +19,17 @@ Or render the file to a wav output
  $ go run ./tracker -wav output.wav somefile.s3m
 ```
 
+### Export audio from the UI
+
+Choose **Export Audio**, enter a duration in minutes (0.01–1000, decimals allowed),
+and select **Render MP3** or **Render Ogg Vorbis**. The export starts at the
+beginning, loops as needed, and uses the volume and channel mutes at the time of
+export. Use **Play** to preview the encoded file, **Save** to write a new file in
+the current directory, or **Download** in the browser. Click the red **×**
+next to the render progress to stop and keep the audio already encoded. Closing the dialog
+cancels and discards an in-progress render. Both formats use pure-Go codecs.
+Long exports can take a while and use substantial memory, especially in a browser.
+
 # Resources:
 
 * https://modarchive.org/index.php - archive of mod/s3m files

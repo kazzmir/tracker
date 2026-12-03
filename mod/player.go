@@ -847,8 +847,21 @@ func (player *Player) Update(timeDelta float32) {
     }
 }
 
+// NewLoopingPCM starts an independent stereo render with the current channel mutes.
+func (player *Player) NewLoopingPCM(rate int) io.Reader {
+    offline := MakePlayer(player.ModFile, rate)
+    for i, channel := range player.Channels {
+        offline.Channels[i].Mute = channel.Mute
+    }
+    return offline.renderToPCM(true)
+}
+
 // RenderToPCM produces one pass of interleaved little-endian stereo float32.
 func (player *Player) RenderToPCM() io.Reader {
+    return player.renderToPCM(false)
+}
+
+func (player *Player) renderToPCM(loop bool) io.Reader {
     var buffer, mix []float32
     var pcm, pending []byte
     type rowVisit struct {
@@ -862,15 +875,18 @@ func (player *Player) RenderToPCM() io.Reader {
             return 0, nil
         }
         if len(pending) == 0 {
+            if player.ModFile.SongLength == 0 {
+                return 0, io.EOF
+            }
             if player.framesLeft == 0 {
-                if player.tick == 0 {
+                if !loop && player.tick == 0 {
                     // Revisiting a row with a different loop count is intentional.
                     for index, channel := range player.Channels {
                         loopState[index*2] = byte(channel.loopRow)
                         loopState[index*2+1] = byte(channel.loopCount)
                     }
                     row := rowVisit{player.CurrentOrder, player.CurrentRow, string(loopState)}
-                    if seen[row] || player.ModFile.SongLength == 0 {
+                    if seen[row] {
                         return 0, io.EOF
                     }
                     seen[row] = true
