@@ -86,6 +86,7 @@ type Engine struct {
     fps int
 
     Players []*audio.Player
+    preview *audio.Player
     Start sync.Once
     updates uint64
     Paused bool
@@ -213,6 +214,9 @@ func (engine *Engine) LoadSongFromFilesystem(filesystem fs.FS, path string) {
 }
 
 func (engine *Engine) Initialize(player TrackerPlayer) {
+    if engine.UIHooks.CloseExport != nil {
+        engine.UIHooks.CloseExport()
+    }
     engine.UI, engine.UIHooks = makeUI(player, &System{engine: engine})
 
     player.SetOnChangeRow(engine.UIHooks.UpdateRow)
@@ -284,6 +288,9 @@ func (engine *Engine) DoPause() {
 
 func (engine *Engine) Update() error {
     if engine.quit.Err() != nil {
+        if engine.UIHooks.CloseExport != nil {
+            engine.UIHooks.CloseExport()
+        }
         return ebiten.Termination
     }
 
@@ -293,6 +300,12 @@ func (engine *Engine) Update() error {
 
     keys := inpututil.AppendJustPressedKeys(nil)
     for _, key := range keys {
+        if engine.UIHooks.ExportOpen != nil && engine.UIHooks.ExportOpen() {
+            if key == ebiten.KeyEscape {
+                engine.UIHooks.CloseExport()
+            }
+            break
+        }
         switch key {
             case ebiten.KeyEscape, ebiten.KeyCapsLock:
                 return ebiten.Termination
@@ -323,7 +336,10 @@ func (engine *Engine) Update() error {
         }
     }
 
-    audioReady := engine.AudioContext.IsReady()
+    if engine.preview != nil && !engine.preview.IsPlaying() {
+        engine.stopExportPreview()
+    }
+    audioReady := engine.AudioContext.IsReady() && engine.preview == nil
     if audioReady {
         if engine.updates >= 0 {
             engine.Start.Do(func() {

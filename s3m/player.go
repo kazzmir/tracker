@@ -120,8 +120,21 @@ func (player *Player) Update(seconds float32) {
 	}
 }
 
+// NewLoopingPCM starts an independent stereo render with the current channel mutes.
+func (player *Player) NewLoopingPCM(rate int) io.Reader {
+	offline := MakePlayer(player.S3M, rate)
+	for i := range player.channels {
+		offline.channels[i].mute.Store(player.channels[i].mute.Load())
+	}
+	return offline.renderToPCM(true)
+}
+
 // RenderToPCM produces one pass of interleaved stereo float32 PCM.
 func (player *Player) RenderToPCM() io.Reader {
+	return player.renderToPCM(false)
+}
+
+func (player *Player) renderToPCM(loop bool) io.Reader {
 	var samples, mix []float32
 	var pcm, pending []byte
 	seen := make(map[[2]int]bool)
@@ -131,10 +144,16 @@ func (player *Player) RenderToPCM() io.Reader {
 		}
 		if len(pending) == 0 {
 			if player.CurrentOrder >= player.GetSongLength() {
-				return 0, io.EOF
+				if !loop {
+					return 0, io.EOF
+				}
+				player.seek(0)
+				if player.CurrentOrder >= player.GetSongLength() {
+					return 0, io.EOF
+				}
 			}
 			if player.framesLeft == 0 {
-				if player.tick == 0 {
+				if !loop && player.tick == 0 {
 					looping := false
 					for index := range player.channels {
 						looping = looping || player.channels[index].loopCount != 0

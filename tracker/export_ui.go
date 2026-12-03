@@ -1,0 +1,156 @@
+package main
+
+import (
+	"fmt"
+	"image/color"
+	"strconv"
+	"strings"
+
+	uiimage "github.com/ebitenui/ebitenui/image"
+	"github.com/ebitenui/ebitenui/widget"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
+	"github.com/kazzmir/tracker/internal/audioexport"
+)
+
+func makeExportWindow(system SystemInterface, face *text.Face, image *widget.ButtonImage, onClose func()) (*widget.Window, func()) {
+	var window *widget.Window
+	var job *exportJob
+	var result exportResult
+	title := widget.NewContainer(
+		widget.ContainerOpts.BackgroundImage(image.Idle),
+		widget.ContainerOpts.Layout(widget.NewAnchorLayout()),
+	)
+	title.AddChild(widget.NewText(widget.TextOpts.Text("Export Audio", face, color.White),
+		widget.TextOpts.WidgetOpts(widget.WidgetOpts.LayoutData(widget.AnchorLayoutData{
+			HorizontalPosition: widget.AnchorLayoutPositionCenter,
+			VerticalPosition:   widget.AnchorLayoutPositionCenter,
+		})),
+	))
+	contents := widget.NewContainer(
+		widget.ContainerOpts.Layout(widget.NewRowLayout(
+			widget.RowLayoutOpts.Direction(widget.DirectionVertical),
+			widget.RowLayoutOpts.Padding(widget.NewInsetsSimple(12)),
+			widget.RowLayoutOpts.Spacing(8),
+		)),
+		widget.ContainerOpts.BackgroundImage(uiimage.NewNineSliceColor(color.NRGBA{R: 14, G: 79, B: 101, A: 255})),
+	)
+	row := func() *widget.Container {
+		return widget.NewContainer(widget.ContainerOpts.Layout(widget.NewRowLayout(widget.RowLayoutOpts.Spacing(8))))
+	}
+	button := func(label string, click func()) *widget.Button {
+		return widget.NewButton(
+			widget.ButtonOpts.Image(image),
+			widget.ButtonOpts.Text(label, face, &widget.ButtonTextColor{Idle: color.White, Disabled: color.NRGBA{R: 160, G: 160, B: 160, A: 255}}),
+			widget.ButtonOpts.TextPadding(widget.NewInsetsSimple(5)),
+			widget.ButtonOpts.ClickedHandler(func(*widget.ButtonClickedEventArgs) { click() }),
+		)
+	}
+
+	duration := row()
+	duration.AddChild(widget.NewText(widget.TextOpts.Text("Minutes (0.01–30):", face, color.White)))
+	input := widget.NewTextInput(
+		widget.TextInputOpts.Face(face),
+		widget.TextInputOpts.Image(&widget.TextInputImage{Idle: uiimage.NewNineSliceColor(color.NRGBA{R: 32, G: 32, B: 32, A: 255})}),
+		widget.TextInputOpts.Color(&widget.TextInputColor{Idle: color.White, Caret: color.White}),
+		widget.TextInputOpts.Padding(widget.NewInsetsSimple(4)),
+		widget.TextInputOpts.WidgetOpts(widget.WidgetOpts.MinSize(100, 28)),
+	)
+	input.SetText("1")
+	duration.AddChild(input)
+	contents.AddChild(duration)
+
+	var status *widget.Text
+	setStatus := func(message string) {
+		if status.Label != message {
+			status.Label = message
+			window.RequestRelayout()
+		}
+	}
+	var mp3Button, oggButton, playButton, stopButton, saveButton *widget.Button
+	refresh := func() {
+		mp3Button.GetWidget().Disabled = job != nil
+		oggButton.GetWidget().Disabled = job != nil
+		playButton.GetWidget().Disabled = len(result.data) == 0
+		stopButton.GetWidget().Disabled = len(result.data) == 0
+		saveButton.GetWidget().Disabled = len(result.data) == 0
+	}
+	render := func(format audioexport.Format) {
+		minutes, err := strconv.ParseFloat(strings.TrimSpace(input.GetText()), 64)
+		if err != nil {
+			setStatus("Enter 0.01 to 30 minutes (for example, 1.5).")
+			return
+		}
+		job, err = system.startExport(minutes, format)
+		if err != nil {
+			setStatus(fmt.Sprintf("Export: %v", err))
+			return
+		}
+		system.stopExport()
+		result = exportResult{}
+		setStatus("Rendering… 0%")
+		refresh()
+	}
+	status = widget.NewText(
+		widget.TextOpts.Text("Renders from the start and loops as needed.", face, color.White),
+		widget.TextOpts.MaxWidth(425),
+		widget.TextOpts.WidgetOpts(widget.WidgetOpts.OnUpdate(func(widget.HasWidget) {
+			if job == nil {
+				return
+			}
+			select {
+			case result = <-job.result:
+				job = nil
+				if result.err != nil {
+					setStatus(fmt.Sprintf("Export failed: %v", result.err))
+				} else {
+					setStatus("Ready: " + result.name)
+				}
+				refresh()
+			default:
+				setStatus(fmt.Sprintf("Rendering… %d%%", job.progress.Load()))
+			}
+		})),
+	)
+	formats := row()
+	mp3Button = button("Render MP3", func() { render(audioexport.MP3) })
+	oggButton = button("Render Ogg Vorbis", func() { render(audioexport.Ogg) })
+	formats.AddChild(mp3Button)
+	formats.AddChild(oggButton)
+	contents.AddChild(formats)
+	contents.AddChild(status)
+
+	closeWindow := func() {
+		if job != nil {
+			job.cancel()
+			job = nil
+		}
+		system.stopExport()
+		result = exportResult{}
+		window.Close()
+		onClose()
+	}
+	actions := row()
+	playButton = button("Play", func() {
+		if err := system.playExport(result); err != nil {
+			setStatus(fmt.Sprintf("Playback failed: %v", err))
+		}
+	})
+	stopButton = button("Stop", system.stopExport)
+	saveButton = button(exportSaveLabel, func() {
+		message, err := saveExport(result)
+		if err != nil {
+			message = fmt.Sprintf("Save failed: %v", err)
+		}
+		setStatus(message)
+	})
+	actions.AddChild(playButton)
+	actions.AddChild(stopButton)
+	actions.AddChild(saveButton)
+	actions.AddChild(button("Close", closeWindow))
+	contents.AddChild(actions)
+	refresh()
+
+	window = widget.NewWindow(widget.WindowOpts.Contents(contents), widget.WindowOpts.TitleBar(title, 28),
+		widget.WindowOpts.MinSize(450, 230), widget.WindowOpts.Modal(), widget.WindowOpts.Draggable())
+	return window, closeWindow
+}

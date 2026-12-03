@@ -116,8 +116,21 @@ func (p *Player) Update(seconds float32) {
 	}
 }
 
+// NewLoopingPCM starts an independent stereo render with the current channel mutes.
+func (p *Player) NewLoopingPCM(rate int) io.Reader {
+	offline := MakePlayer(p.XMFile, rate)
+	for i, channel := range p.Channels {
+		offline.Channels[i].Mute = channel.Mute
+	}
+	return offline.renderToPCM(true)
+}
+
 // RenderToPCM renders one pass as interleaved little-endian stereo float32.
 func (p *Player) RenderToPCM() io.Reader {
+	return p.renderToPCM(false)
+}
+
+func (p *Player) renderToPCM(loop bool) io.Reader {
 	var samples, mix []float32
 	var pcm, pending []byte
 	seen := make(map[[2]int]bool)
@@ -130,7 +143,7 @@ func (p *Player) RenderToPCM() io.Reader {
 				return 0, io.EOF
 			}
 			if p.framesLeft == 0 {
-				if p.tick == 0 && !p.inPatternLoop() {
+				if !loop && p.tick == 0 && !p.inPatternLoop() {
 					row := [2]int{p.Order, p.CurrentRow}
 					if seen[row] {
 						return 0, io.EOF
