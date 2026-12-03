@@ -88,8 +88,9 @@ type Engine struct {
     Players []*audio.Player
     preview *audio.Player
     Start sync.Once
-    updates uint64
     Paused bool
+    timeline playbackTimeline
+    playbackView *playbackView
 
     quit context.Context
     playerOptions []common.PlayerOption
@@ -217,20 +218,33 @@ func (engine *Engine) Initialize(player TrackerPlayer) {
     if engine.UIHooks.CloseExport != nil {
         engine.UIHooks.CloseExport()
     }
-    engine.UI, engine.UIHooks = makeUI(player, &System{engine: engine})
+    engine.closePlaybackAudio()
+    engine.Player = player
+    engine.timeline = playbackTimeline{}
+    engine.Paused = false
+    engine.playbackView = &playbackView{TrackerPlayer: player}
+    engine.UI, engine.UIHooks = makeUI(engine.playbackView, &System{engine: engine})
+    engine.bindPlaybackHooks()
+    engine.openPlaybackAudio()
+}
 
-    player.SetOnChangeRow(engine.UIHooks.UpdateRow)
-    player.SetOnChangeOrder(engine.UIHooks.UpdateOrder)
-    player.SetOnChangeSpeed(engine.UIHooks.UpdateSpeed)
+func (engine *Engine) bindPlaybackHooks() {
+    engine.Player.SetOnChangeRow(engine.UIHooks.UpdateRow)
+    engine.Player.SetOnChangeOrder(engine.UIHooks.UpdateOrder)
+    engine.Player.SetOnChangeSpeed(engine.UIHooks.UpdateSpeed)
+}
 
+func (engine *Engine) closePlaybackAudio() {
     for _, channel := range engine.Players {
         channel.Pause()
         channel.Close()
     }
 
     engine.Players = nil
+}
 
-    for _, channel := range player.GetChannelReaders() {
+func (engine *Engine) openPlaybackAudio() {
+    for _, channel := range engine.Player.GetChannelReaders() {
         playChannel, err := engine.AudioContext.NewPlayerF32(channel)
         if err != nil {
             log.Printf("Could not create audio player for channel: %v", err)
@@ -239,12 +253,8 @@ func (engine *Engine) Initialize(player TrackerPlayer) {
         playChannel.SetBufferSize(time.Second / 20)
         playChannel.SetVolume(engine.volume)
         engine.Players = append(engine.Players, playChannel)
-        // playChannel.Play()
     }
-
     engine.Start = sync.Once{}
-    engine.Player = player
-
 }
 
 func (engine *Engine) SetVolume(volume float64) {
@@ -294,8 +304,6 @@ func (engine *Engine) Update() error {
         return ebiten.Termination
     }
 
-    engine.updates += 1
-
     engine.LoadDroppedFiles()
 
     keys := inpututil.AppendJustPressedKeys(nil)
@@ -310,13 +318,11 @@ func (engine *Engine) Update() error {
             case ebiten.KeyEscape, ebiten.KeyCapsLock:
                 return ebiten.Termination
             case ebiten.KeySpace:
-                engine.Player.ResetRow()
+                engine.navigate(resetRow)
             case ebiten.KeyLeft:
-                engine.Player.PreviousOrder()
-                log.Printf("New order: %d", engine.Player.GetCurrentOrder())
+                engine.navigate(previousOrder)
             case ebiten.KeyRight:
-                engine.Player.NextOrder()
-                log.Printf("New order: %d", engine.Player.GetCurrentOrder())
+                engine.navigate(nextOrder)
             case ebiten.KeyL:
                 if engine.UIHooks.LoadSong != nil {
                     engine.UIHooks.LoadSong()
@@ -339,19 +345,20 @@ func (engine *Engine) Update() error {
     if engine.preview != nil && !engine.preview.IsPlaying() {
         engine.stopExportPreview()
     }
-    audioReady := engine.AudioContext.IsReady() && engine.preview == nil
-    if audioReady {
-        if engine.updates >= 0 {
-            engine.Start.Do(func() {
-                for _, player := range engine.Players {
-                    player.Play()
-                }
-            })
-        }
-        if !engine.Paused {
-
-            for range 60 / engine.fps {
-                engine.Player.Update(1.0/60)
+    wasSeeking := engine.timeline.seeking
+    if wasSeeking {
+        engine.advanceSeek()
+    }
+    audioReady := engine.AudioContext.IsReady() && engine.preview == nil && !wasSeeking
+    if audioReady && !engine.Paused {
+        engine.Start.Do(func() {
+            for _, player := range engine.Players {
+                player.Play()
+            }
+        })
+        if engine.Player.GetSongLength() > 0 {
+            for range playbackTicksPerSecond / engine.fps {
+                engine.timeline.advance(engine.Player)
             }
         }
     }
