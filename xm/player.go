@@ -116,13 +116,26 @@ func (p *Player) Update(seconds float32) {
 	}
 }
 
-// NewLoopingPCM starts an independent stereo render with the current channel mutes.
-func (p *Player) NewLoopingPCM(rate int) io.Reader {
+// NewPlayback starts an independent player with the current channel mutes.
+func (p *Player) NewPlayback(rate int) *Player {
 	offline := MakePlayer(p.XMFile, rate)
 	for i, channel := range p.Channels {
 		offline.Channels[i].Mute = channel.Mute
 	}
-	return offline.renderToPCM(true)
+	return offline
+}
+
+// DiscardAudio drops buffered output without changing the playback state.
+func (p *Player) DiscardAudio() {
+	for _, channel := range p.Channels {
+		channel.AudioBuffer.Clear()
+		channel.ScopeBuffer.Clear()
+	}
+}
+
+// NewLoopingPCM starts an independent stereo render with the current channel mutes.
+func (p *Player) NewLoopingPCM(rate int) io.Reader {
+	return p.NewPlayback(rate).renderToPCM(true)
 }
 
 // RenderToPCM renders one pass as interleaved little-endian stereo float32.
