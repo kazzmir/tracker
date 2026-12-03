@@ -17,10 +17,11 @@ import (
 )
 
 type exportResult struct {
-	data   []byte
-	name   string
-	format audioexport.Format
-	err    error
+	data     []byte
+	name     string
+	format   audioexport.Format
+	duration time.Duration
+	err      error
 }
 
 type exportJob struct {
@@ -50,7 +51,10 @@ func (system *System) startExport(minutes float64, format audioexport.Format) (*
 		data, err := audioexport.Encode(ctx, pcm, format, frames, volume, func(done int) {
 			job.progress.Store(int32(int64(done) * 100 / int64(frames)))
 		})
-		job.result <- exportResult{data: data, name: name, format: format, err: err}
+		job.result <- exportResult{
+			data: data, name: name, format: format, err: err,
+			duration: time.Duration(frames) * time.Second / audioexport.SampleRate,
+		}
 	}()
 	return job, nil
 }

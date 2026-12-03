@@ -151,14 +151,23 @@ func makeExportWindow(system SystemInterface, face *text.Face, image *widget.But
 	contents.AddChild(actions)
 
 	var elapsed *widget.Text
-	lastSecond := 0
+	var lastPosition, lastDuration time.Duration
 	elapsed = widget.NewText(
-		widget.TextOpts.Text("Preview elapsed: 0:00", face, color.White),
+		widget.TextOpts.Text(previewTimeLabel(0, 0), face, color.White),
 		widget.TextOpts.WidgetOpts(widget.WidgetOpts.OnUpdate(func(widget.HasWidget) {
-			seconds := max(0, int(system.exportPosition()/time.Second))
-			if seconds != lastSecond {
-				elapsed.Label = fmt.Sprintf("Preview elapsed: %d:%02d", seconds/60, seconds%60)
-				lastSecond = seconds
+			var duration time.Duration
+			if len(result.data) != 0 {
+				duration = result.duration
+			}
+			position := max(0, min(system.exportPosition(), duration))
+			if duration >= time.Second {
+				position = position.Truncate(time.Second)
+			} else {
+				position = position.Truncate(100 * time.Millisecond)
+			}
+			if position != lastPosition || duration != lastDuration {
+				elapsed.Label = previewTimeLabel(position, duration)
+				lastPosition, lastDuration = position, duration
 			}
 		})),
 	)
@@ -168,4 +177,18 @@ func makeExportWindow(system SystemInterface, face *text.Face, image *widget.But
 	window = widget.NewWindow(widget.WindowOpts.Contents(contents), widget.WindowOpts.TitleBar(title, 28),
 		widget.WindowOpts.MinSize(450, 250), widget.WindowOpts.Modal(), widget.WindowOpts.Draggable())
 	return window, closeWindow
+}
+
+func previewTimeLabel(position, duration time.Duration) string {
+	if duration == 0 {
+		return "Preview: 0:00 / —"
+	}
+	if duration < time.Second {
+		return fmt.Sprintf("Preview: 0:00.%d / 0:00.%d", position/(100*time.Millisecond), duration/(100*time.Millisecond))
+	}
+	clock := func(t time.Duration) string {
+		seconds := t / time.Second
+		return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
+	}
+	return "Preview: " + clock(position) + " / " + clock(duration)
 }
