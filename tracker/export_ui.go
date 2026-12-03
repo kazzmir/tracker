@@ -75,7 +75,12 @@ func makeExportWindow(system SystemInterface, face *text.Face, image *widget.But
 	refresh := func() {
 		mp3Button.GetWidget().Disabled = job != nil
 		oggButton.GetWidget().Disabled = job != nil
-		stopRenderButton.GetWidget().Disabled = job == nil || stopping
+		stopWidget := stopRenderButton.GetWidget()
+		stopWidget.Visibility = widget.Visibility_Hide
+		stopWidget.Disabled = job == nil || stopping
+		if !stopWidget.Disabled {
+			stopWidget.Visibility = widget.Visibility_Show
+		}
 		playButton.GetWidget().Disabled = len(result.data) == 0
 		stopButton.GetWidget().Disabled = len(result.data) == 0
 		saveButton.GetWidget().Disabled = len(result.data) == 0
@@ -99,50 +104,61 @@ func makeExportWindow(system SystemInterface, face *text.Face, image *widget.But
 	status = widget.NewText(
 		widget.TextOpts.Text("Renders from the start and loops as needed.", face, color.White),
 		widget.TextOpts.MaxWidth(425),
-		widget.TextOpts.WidgetOpts(widget.WidgetOpts.OnUpdate(func(widget.HasWidget) {
-			if job == nil {
-				return
-			}
-			select {
-			case result = <-job.result:
-				job = nil
-				stopping = false
-				switch {
-				case errors.Is(result.err, context.Canceled):
-					if len(result.data) != 0 {
-						setStatus("Partial export ready: " + result.name)
-					} else {
-						setStatus("Stopped before any audio was rendered.")
+		widget.TextOpts.WidgetOpts(
+			widget.WidgetOpts.LayoutData(widget.RowLayoutData{Position: widget.RowLayoutPositionCenter}),
+			widget.WidgetOpts.OnUpdate(func(widget.HasWidget) {
+				if job == nil {
+					return
+				}
+				select {
+				case result = <-job.result:
+					job = nil
+					stopping = false
+					switch {
+					case errors.Is(result.err, context.Canceled):
+						if len(result.data) != 0 {
+							setStatus("Partial export ready: " + result.name)
+						} else {
+							setStatus("Stopped before any audio was rendered.")
+						}
+					case result.err != nil:
+						setStatus(fmt.Sprintf("Export failed: %v", result.err))
+					default:
+						setStatus("Ready: " + result.name)
 					}
-				case result.err != nil:
-					setStatus(fmt.Sprintf("Export failed: %v", result.err))
+					refresh()
 				default:
-					setStatus("Ready: " + result.name)
+					if !stopping {
+						setStatus(fmt.Sprintf("Rendering… %d%%", job.progress.Load()))
+					}
 				}
-				refresh()
-			default:
-				if !stopping {
-					setStatus(fmt.Sprintf("Rendering… %d%%", job.progress.Load()))
-				}
-			}
-		})),
+			})),
 	)
 	formats := row()
 	mp3Button = button("Render MP3", func() { render(audioexport.MP3) })
 	oggButton = button("Render Ogg Vorbis", func() { render(audioexport.Ogg) })
-	stopRenderButton = button("Stop Render", func() {
-		if job != nil && !stopping {
-			stopping = true
-			job.cancel()
-			setStatus("Stopping render…")
-			refresh()
-		}
-	})
 	formats.AddChild(mp3Button)
 	formats.AddChild(oggButton)
-	formats.AddChild(stopRenderButton)
 	contents.AddChild(formats)
-	contents.AddChild(status)
+
+	red := color.NRGBA{R: 255, G: 110, B: 110, A: 255}
+	stopRenderButton = widget.NewButton(
+		widget.ButtonOpts.Image(image),
+		widget.ButtonOpts.Text("×", face, &widget.ButtonTextColor{Idle: red, Hover: red, Pressed: red}),
+		widget.ButtonOpts.TextPadding(&widget.Insets{Left: 6, Right: 6}),
+		widget.ButtonOpts.ClickedHandler(func(*widget.ButtonClickedEventArgs) {
+			if job != nil && !stopping {
+				stopping = true
+				job.cancel()
+				setStatus("Stopping render…")
+				refresh()
+			}
+		}),
+	)
+	progressRow := row()
+	progressRow.AddChild(status)
+	progressRow.AddChild(stopRenderButton)
+	contents.AddChild(progressRow)
 
 	closeWindow := func() {
 		if job != nil {
