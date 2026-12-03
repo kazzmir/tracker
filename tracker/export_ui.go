@@ -114,17 +114,18 @@ func makeExportWindow(system SystemInterface, face *text.Face, image *widget.But
 				case result = <-job.result:
 					job = nil
 					stopping = false
+					fileLabel := result.name + " (" + formatExportSize(len(result.data)) + ")"
 					switch {
 					case errors.Is(result.err, context.Canceled):
 						if len(result.data) != 0 {
-							setStatus("Partial export ready: " + result.name)
+							setStatus("Partial export ready: " + fileLabel)
 						} else {
 							setStatus("Stopped before any audio was rendered.")
 						}
 					case result.err != nil:
 						setStatus(fmt.Sprintf("Export failed: %v", result.err))
 					default:
-						setStatus("Ready: " + result.name)
+						setStatus("Ready: " + fileLabel)
 					}
 					refresh()
 				default:
@@ -217,6 +218,20 @@ func makeExportWindow(system SystemInterface, face *text.Face, image *widget.But
 	window = widget.NewWindow(widget.WindowOpts.Contents(contents), widget.WindowOpts.TitleBar(title, 28),
 		widget.WindowOpts.MinSize(450, 250), widget.WindowOpts.Modal(), widget.WindowOpts.Draggable())
 	return window, closeWindow
+}
+
+func formatExportSize(bytes int) string {
+	if bytes < 1000 {
+		return fmt.Sprintf("%d B", bytes)
+	}
+	size := float64(bytes) / 1000
+	units := [...]string{"kb", "mb", "gb"}
+	unit := 0
+	for size >= 999.95 && unit < len(units)-1 {
+		size /= 1000
+		unit++
+	}
+	return strings.TrimSuffix(fmt.Sprintf("%.1f", size), ".0") + units[unit]
 }
 
 func previewTimeLabel(position, duration time.Duration) string {
