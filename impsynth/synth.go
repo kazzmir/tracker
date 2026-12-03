@@ -212,10 +212,10 @@ func init() {
 }
 
 // Clone copies the chip state without retaining scratch output buffers.
-func (o *Synth) Clone() *Synth {
-	copy := *o
-	copy.stereoBuf, copy.monoBuf = nil, nil
-	return &copy
+func (synth *Synth) Clone() *Synth {
+	cloned := *synth
+	cloned.stereoBuf, cloned.monoBuf = nil, nil
+	return &cloned
 }
 
 // New creates a synth at the provided sample rate.

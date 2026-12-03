@@ -57,8 +57,8 @@ func (timeline *playbackTimeline) advance(player TrackerPlayer) {
 	timeline.tick++
 }
 
-func wrapCheckpoint[P TrackerPlayer](row int, restore func(P)) playbackCheckpoint {
-	return playbackCheckpoint{row: row, restore: func(dst TrackerPlayer) { restore(dst.(P)) }}
+func wrapCheckpoint[Player TrackerPlayer](row int, restore func(Player)) playbackCheckpoint {
+	return playbackCheckpoint{row: row, restore: func(target TrackerPlayer) { restore(target.(Player)) }}
 }
 
 func (engine *Engine) advancePlayback() {
@@ -91,15 +91,15 @@ func (engine *Engine) advancePlayback() {
 // Checkpoints represent the state before navigation at their exact tick.
 // Discard newer snapshots so a change to playback history cannot reuse them.
 func (timeline *playbackTimeline) rewind(target int64) playbackCheckpoint {
-	n := sort.Search(len(timeline.checkpoints), func(i int) bool {
-		return timeline.checkpoints[i].tick > target
+	keep := sort.Search(len(timeline.checkpoints), func(index int) bool {
+		return timeline.checkpoints[index].tick > target
 	})
-	clear(timeline.checkpoints[n:])
-	timeline.checkpoints = timeline.checkpoints[:n]
-	if n == 0 {
+	clear(timeline.checkpoints[keep:])
+	timeline.checkpoints = timeline.checkpoints[:keep]
+	if keep == 0 {
 		return playbackCheckpoint{}
 	}
-	return timeline.checkpoints[n-1]
+	return timeline.checkpoints[keep-1]
 }
 
 func (action navigationAction) apply(player TrackerPlayer) {

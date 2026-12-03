@@ -31,11 +31,11 @@ func skipIcon(face *text.Face, seconds int) *ebiten.Image {
 	options := &text.DrawOptions{}
 	options.PrimaryAlign = text.AlignCenter
 	options.SecondaryAlign = text.AlignCenter
-	x := 15.0
+	textLeft := 15.0
 	if back {
-		x = 33
+		textLeft = 33
 	}
-	options.GeoM.Translate(x, 14)
+	options.GeoM.Translate(textLeft, 14)
 	options.ColorScale.ScaleWithColor(color.White)
 	text.Draw(icon, strconv.Itoa(seconds), *face, options)
 	return icon
@@ -48,9 +48,9 @@ func makeSkipControls(player UIPlayer, system SystemInterface, face *text.Face, 
 			widget.ButtonOpts.Image(image),
 			widget.ButtonOpts.Graphic(&widget.GraphicImage{Idle: skipIcon(face, seconds)}),
 			widget.ButtonOpts.TabOrder(-1),
-			widget.ButtonOpts.WidgetOpts(widget.WidgetOpts.OnUpdate(func(w widget.HasWidget) {
+			widget.ButtonOpts.WidgetOpts(widget.WidgetOpts.OnUpdate(func(button widget.HasWidget) {
 				_, seeking := system.PlaybackTime()
-				w.GetWidget().Disabled = seeking || player.GetSongLength() == 0
+				button.GetWidget().Disabled = seeking || player.GetSongLength() == 0
 			})),
 			widget.ButtonOpts.ClickedHandler(func(*widget.ButtonClickedEventArgs) { system.SkipTime(seconds) }),
 		))

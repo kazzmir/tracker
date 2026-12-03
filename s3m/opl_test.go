@@ -76,8 +76,8 @@ func TestLoadAndTriggerAdLibInstrument(t *testing.T) {
 	}
 	_, restore := player.PlaybackCheckpoint()
 	track.render(960)
-	if n := track.buffer.Read(audio[:]); n != len(audio) {
-		t.Fatalf("original rendered %d samples", n)
+	if count := track.buffer.Read(audio[:]); count != len(audio) {
+		t.Fatalf("original rendered %d samples", count)
 	}
 	// Restoring twice also checks the first restore can't mutate the checkpoint.
 	for range 2 {
@@ -90,7 +90,7 @@ func TestLoadAndTriggerAdLibInstrument(t *testing.T) {
 		}
 		resumedTrack.render(960)
 		var got [1920]float32
-		if n := resumedTrack.buffer.Read(got[:]); n != len(got) || !slices.Equal(got[:], audio[:]) {
+		if count := resumedTrack.buffer.Read(got[:]); count != len(got) || !slices.Equal(got[:], audio[:]) {
 			t.Fatal("restored FM playback differed from uninterrupted playback")
 		}
 	}

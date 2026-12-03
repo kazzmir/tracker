@@ -12,17 +12,17 @@ type timelineTestPlayer struct {
 	orders  int
 }
 
-func (p *timelineTestPlayer) Update(delta float32) {
+func (player *timelineTestPlayer) Update(delta float32) {
 	if delta == 1.0/playbackTicksPerSecond {
-		p.updates++
+		player.updates++
 	}
 }
 
-func (p *timelineTestPlayer) NextOrder() { p.orders++ }
+func (player *timelineTestPlayer) NextOrder() { player.orders++ }
 
-func (p *timelineTestPlayer) GetSongLength() int { return 10 }
+func (*timelineTestPlayer) GetSongLength() int { return 10 }
 
-func TestForwardTimeSkip(t *testing.T) {
+func TestForwardTimeSkip(test *testing.T) {
 	for _, seconds := range []int{5, 10, 30, 60} {
 		player := &timelineTestPlayer{}
 		engine := &Engine{Player: player, Paused: true}
@@ -33,12 +33,12 @@ func TestForwardTimeSkip(t *testing.T) {
 		}
 		position, seeking := system.PlaybackTime()
 		if position != int64(seconds) || seeking || player.updates != seconds*playbackTicksPerSecond || !engine.Paused {
-			t.Fatalf("skip %d: position=%d, seeking=%v, updates=%d, paused=%v", seconds, position, seeking, player.updates, engine.Paused)
+			test.Fatalf("skip %d: position=%d, seeking=%v, updates=%d, paused=%v", seconds, position, seeking, player.updates, engine.Paused)
 		}
 	}
 }
 
-func TestRewindReplaysNavigationBeforeTarget(t *testing.T) {
+func TestRewindReplaysNavigationBeforeTarget(test *testing.T) {
 	player := &timelineTestPlayer{}
 	engine := &Engine{Player: player, timeline: playbackTimeline{
 		seeking: true,
@@ -52,6 +52,6 @@ func TestRewindReplaysNavigationBeforeTarget(t *testing.T) {
 		engine.advanceSeek()
 	}
 	if player.updates != 5*playbackTicksPerSecond || player.orders != 1 || len(engine.timeline.navigation) != 1 {
-		t.Fatalf("rewind: updates=%d, order=%d, events=%v", player.updates, player.orders, engine.timeline.navigation)
+		test.Fatalf("rewind: updates=%d, order=%d, events=%v", player.updates, player.orders, engine.timeline.navigation)
 	}
 }

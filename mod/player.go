@@ -850,8 +850,8 @@ func (player *Player) Update(timeDelta float32) {
 // NewPlayback starts an independent player with the current channel mutes.
 func (player *Player) NewPlayback(rate int) *Player {
     offline := MakePlayer(player.ModFile, rate)
-    for i, channel := range player.Channels {
-        offline.Channels[i].Mute = channel.Mute
+    for index, channel := range player.Channels {
+        offline.Channels[index].Mute = channel.Mute
     }
     return offline
 }

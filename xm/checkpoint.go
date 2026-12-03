@@ -2,22 +2,23 @@ package xm
 
 // PlaybackCheckpoint captures playback state without retaining audio queues or
 // callbacks. The returned function restores it into a fresh player for this song.
-func (p *Player) PlaybackCheckpoint() (int, func(*Player)) {
-	state := *p
+func (player *Player) PlaybackCheckpoint() (int, func(*Player)) {
+	state := *player
 	state.Channels = nil
 	state.OnChangeRow, state.OnChangeOrder, state.OnChangeSpeed = nil, nil, nil
-	channels := make([]Channel, len(p.Channels))
-	for i, channel := range p.Channels {
-		channels[i] = *channel
-		channels[i].player, channels[i].AudioBuffer, channels[i].ScopeBuffer, channels[i].buffer = nil, nil, nil, nil
+	channels := make([]Channel, len(player.Channels))
+	for index, channel := range player.Channels {
+		saved := *channel
+		saved.player, saved.AudioBuffer, saved.ScopeBuffer, saved.buffer = nil, nil, nil, nil
+		channels[index] = saved
 	}
-	return p.CurrentRow, func(dst *Player) {
+	return player.CurrentRow, func(target *Player) {
 		stateWithChannels := state
-		stateWithChannels.Channels = dst.Channels
-		*dst = stateWithChannels
-		for i, channel := range dst.Channels {
-			saved := channels[i]
-			saved.player, saved.AudioBuffer, saved.ScopeBuffer, saved.buffer = dst, channel.AudioBuffer, channel.ScopeBuffer, channel.buffer
+		stateWithChannels.Channels = target.Channels
+		*target = stateWithChannels
+		for index, channel := range target.Channels {
+			saved := channels[index]
+			saved.player, saved.AudioBuffer, saved.ScopeBuffer, saved.buffer = target, channel.AudioBuffer, channel.ScopeBuffer, channel.buffer
 			saved.Mute = channel.Mute
 			*channel = saved
 		}
