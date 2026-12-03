@@ -30,20 +30,21 @@ const (
 
 const (
 	MinMinutes = 0.01
-	MaxMinutes = 90
+	MaxMinutes = 1000
 )
 
-func FramesForMinutes(minutes float64) (int, error) {
+// A long export can exceed a 32-bit frame count (including on WebAssembly).
+func FramesForMinutes(minutes float64) (int64, error) {
 	if !(minutes >= MinMinutes && minutes <= MaxMinutes) {
 		return 0, fmt.Errorf("enter %g to %d minutes", MinMinutes, MaxMinutes)
 	}
-	return int(math.Round(minutes * 60 * SampleRate)), nil
+	return int64(math.Round(minutes * 60 * SampleRate)), nil
 }
 
 // Encode renders up to frames PCM frames, padding the last MP3 frame if
 // necessary. On cancellation it returns any finalized audio, the number of PCM
 // frames encoded, and the context error. Progress receives the frame count.
-func Encode(ctx context.Context, pcm io.Reader, format Format, frames int, volume float32, progress func(int)) ([]byte, int, error) {
+func Encode(ctx context.Context, pcm io.Reader, format Format, frames int64, volume float32, progress func(int64)) ([]byte, int64, error) {
 	if frames <= 0 || frames > MaxMinutes*60*SampleRate {
 		return nil, 0, fmt.Errorf("invalid export duration")
 	}
@@ -70,9 +71,9 @@ func Encode(ctx context.Context, pcm io.Reader, format Format, frames int, volum
 	var floats [blockFrames * 2]float32
 	var ints [blockFrames * 2]int16
 	lastYield := time.Now()
-	done := 0
+	var done int64
 	for done < frames && ctx.Err() == nil {
-		n := min(blockFrames, frames-done)
+		n := int(min(blockFrames, frames-done))
 		if _, err := io.ReadFull(pcm, raw[:n*8]); err != nil {
 			return nil, 0, fmt.Errorf("reading song audio: %w", err)
 		}
@@ -96,7 +97,7 @@ func Encode(ctx context.Context, pcm io.Reader, format Format, frames int, volum
 		} else if _, err := ogg.Write(floats[:n*2]); err != nil {
 			return nil, 0, err
 		}
-		done += n
+		done += int64(n)
 		if progress != nil {
 			progress(done)
 		}

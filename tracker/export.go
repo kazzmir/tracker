@@ -48,8 +48,8 @@ func (system *System) startExport(minutes float64, format audioexport.Format) (*
 	job := &exportJob{cancel: cancel, result: make(chan exportResult, 1)}
 	go func() {
 		defer cancel()
-		data, rendered, err := audioexport.Encode(ctx, pcm, format, frames, volume, func(done int) {
-			job.progress.Store(int32(int64(done) * 100 / int64(frames)))
+		data, rendered, err := audioexport.Encode(ctx, pcm, format, frames, volume, func(done int64) {
+			job.progress.Store(int32(done * 100 / frames))
 		})
 		job.result <- exportResult{
 			data: data, name: name, format: format, err: err,

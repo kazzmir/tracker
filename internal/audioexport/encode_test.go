@@ -25,8 +25,8 @@ func TestEncode(t *testing.T) {
 	}
 	for _, format := range []Format{MP3, Ogg} {
 		t.Run(string(format), func(t *testing.T) {
-			var progress int
-			data, rendered, err := Encode(t.Context(), bytes.NewReader(pcm), format, frames, 0.6, func(n int) { progress = n })
+			var progress int64
+			data, rendered, err := Encode(t.Context(), bytes.NewReader(pcm), format, frames, 0.6, func(n int64) { progress = n })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -43,7 +43,7 @@ func TestEncode(t *testing.T) {
 					t.Fatal(err)
 				}
 				want := (frames + blockFrames - 1) / blockFrames * blockFrames
-				if decoder.SampleRate() != SampleRate || len(decoded) != want*4 {
+				if decoder.SampleRate() != SampleRate || int64(len(decoded)) != want*4 {
 					t.Fatalf("decoded %d stereo frames at %d Hz, want %d at %d Hz", len(decoded)/4, decoder.SampleRate(), want, SampleRate)
 				}
 				var peak int16
@@ -59,7 +59,7 @@ func TestEncode(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if decoder.SampleRate() != SampleRate || decoder.Channels() != 2 || decoder.Length() != int64(frames) {
+			if decoder.SampleRate() != SampleRate || decoder.Channels() != 2 || decoder.Length() != frames {
 				t.Fatalf("Ogg: %d Hz, %d channels, %d frames", decoder.SampleRate(), decoder.Channels(), decoder.Length())
 			}
 			decoded := make([]float32, frames*2+2)
@@ -70,7 +70,7 @@ func TestEncode(t *testing.T) {
 				if err == io.EOF {
 					break
 				}
-				if err != nil || total > frames*2 {
+				if err != nil || int64(total) > frames*2 {
 					t.Fatalf("read %d samples, error: %v", total, err)
 				}
 			}
@@ -78,7 +78,7 @@ func TestEncode(t *testing.T) {
 			for i := 0; i < total; i += 2 {
 				peak = max(peak, decoded[i])
 			}
-			if total != frames*2 || peak < 0.15 {
+			if int64(total) != frames*2 || peak < 0.15 {
 				t.Fatalf("Ogg: got %d samples, peak %f", total, peak)
 			}
 		})
@@ -86,9 +86,9 @@ func TestEncode(t *testing.T) {
 }
 
 func TestMaxDuration(t *testing.T) {
-	frames, err := FramesForMinutes(90)
-	if want := 90 * 60 * SampleRate; err != nil || frames != want {
-		t.Fatalf("90 minutes: got %d frames and %v, want %d frames", frames, err, want)
+	frames, err := FramesForMinutes(1000)
+	if want := int64(1000 * 60 * SampleRate); err != nil || frames != want {
+		t.Fatalf("1000 minutes: got %d frames and %v, want %d frames", frames, err, want)
 	}
 	// Verify Encode accepts the limit without rendering the whole track.
 	ctx, cancel := context.WithCancel(t.Context())
@@ -99,7 +99,7 @@ func TestMaxDuration(t *testing.T) {
 }
 
 func TestInvalidDuration(t *testing.T) {
-	for _, minutes := range []float64{0, -1, 90.01, math.NaN(), math.Inf(1)} {
+	for _, minutes := range []float64{0, -1, 1000.01, math.NaN(), math.Inf(1)} {
 		if _, err := FramesForMinutes(minutes); err == nil {
 			t.Errorf("accepted invalid duration %v", minutes)
 		}
@@ -112,7 +112,7 @@ func TestEncodeCancellation(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			pcm := bytes.NewReader(make([]byte, 2*blockFrames*8))
-			data, rendered, err := Encode(ctx, pcm, format, 2*blockFrames, 1, func(int) { cancel() })
+			data, rendered, err := Encode(ctx, pcm, format, MaxMinutes*60*SampleRate, 1, func(int64) { cancel() })
 			if !errors.Is(err, context.Canceled) || rendered != blockFrames || pcm.Len() != blockFrames*8 {
 				t.Fatalf("canceled render returned %d frames, left %d unread PCM bytes and returned %v", rendered, pcm.Len(), err)
 			}
