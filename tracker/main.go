@@ -358,7 +358,7 @@ func (engine *Engine) Update() error {
         })
         if engine.Player.GetSongLength() > 0 {
             for range playbackTicksPerSecond / engine.fps {
-                engine.timeline.advance(engine.Player)
+                engine.advancePlayback()
             }
         }
     }

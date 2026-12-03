@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sort"
 	"time"
 
 	"github.com/kazzmir/tracker/it"
@@ -10,6 +11,7 @@ import (
 )
 
 const playbackTicksPerSecond = 60
+const checkpointInterval = 15 * playbackTicksPerSecond
 
 // The UI keeps this reference when a rewind replaces the underlying player.
 type playbackView struct{ TrackerPlayer }
@@ -34,17 +36,70 @@ type navigationEvent struct {
 	action navigationAction
 }
 
+type playbackCheckpoint struct {
+	tick       int64
+	navigation int
+	row        int
+	restore    func(TrackerPlayer)
+}
+
 type playbackTimeline struct {
 	tick        int64
 	target      int64
 	seeking     bool
 	navigation  []navigationEvent
 	replayIndex int
+	checkpoints []playbackCheckpoint
 }
 
 func (timeline *playbackTimeline) advance(player TrackerPlayer) {
 	player.Update(1.0 / playbackTicksPerSecond)
 	timeline.tick++
+}
+
+func wrapCheckpoint[P TrackerPlayer](row int, restore func(P)) playbackCheckpoint {
+	return playbackCheckpoint{row: row, restore: func(dst TrackerPlayer) { restore(dst.(P)) }}
+}
+
+func (engine *Engine) advancePlayback() {
+	timeline := &engine.timeline
+	timeline.advance(engine.Player)
+	if timeline.tick%checkpointInterval != 0 {
+		return
+	}
+	var checkpoint playbackCheckpoint
+	switch player := engine.Player.(type) {
+	case *mod.Player:
+		checkpoint = wrapCheckpoint(player.PlaybackCheckpoint())
+	case *s3m.Player:
+		checkpoint = wrapCheckpoint(player.PlaybackCheckpoint())
+	case *xm.Player:
+		checkpoint = wrapCheckpoint(player.PlaybackCheckpoint())
+	case *it.Player:
+		checkpoint = wrapCheckpoint(player.PlaybackCheckpoint())
+	default:
+		return
+	}
+	checkpoint.tick = timeline.tick
+	checkpoint.navigation = len(timeline.navigation)
+	if timeline.seeking {
+		checkpoint.navigation = timeline.replayIndex
+	}
+	timeline.checkpoints = append(timeline.checkpoints, checkpoint)
+}
+
+// Checkpoints represent the state before navigation at their exact tick.
+// Discard newer snapshots so a change to playback history cannot reuse them.
+func (timeline *playbackTimeline) rewind(target int64) playbackCheckpoint {
+	n := sort.Search(len(timeline.checkpoints), func(i int) bool {
+		return timeline.checkpoints[i].tick > target
+	})
+	clear(timeline.checkpoints[n:])
+	timeline.checkpoints = timeline.checkpoints[:n]
+	if n == 0 {
+		return playbackCheckpoint{}
+	}
+	return timeline.checkpoints[n-1]
 }
 
 func (action navigationAction) apply(player TrackerPlayer) {
@@ -119,12 +174,16 @@ func (system *System) SkipTime(seconds int) {
 	timeline.target, timeline.seeking = target, true
 	timeline.replayIndex = len(timeline.navigation)
 	if restarted != nil {
-		timeline.tick, timeline.replayIndex = 0, 0
+		checkpoint := timeline.rewind(target)
+		if checkpoint.restore != nil {
+			checkpoint.restore(restarted)
+		}
+		timeline.tick, timeline.replayIndex = checkpoint.tick, checkpoint.navigation
 		engine.Player = restarted
 		engine.playbackView.TrackerPlayer = restarted
 		engine.bindPlaybackHooks()
 		engine.UIHooks.UpdateOrder(restarted.GetCurrentOrder(), restarted.GetPattern())
-		engine.UIHooks.UpdateRow(0)
+		engine.UIHooks.UpdateRow(checkpoint.row)
 		engine.UIHooks.UpdateSpeed(restarted.GetSpeed(), restarted.GetBPM())
 	}
 }
@@ -135,7 +194,7 @@ func (engine *Engine) advanceSeek() {
 	deadline := time.Now().Add(8 * time.Millisecond)
 	for timeline.tick < timeline.target && time.Now().Before(deadline) {
 		timeline.replayNavigation(engine.Player)
-		timeline.advance(engine.Player)
+		engine.advancePlayback()
 	}
 	if timeline.tick == timeline.target {
 		timeline.navigation = timeline.navigation[:timeline.replayIndex]

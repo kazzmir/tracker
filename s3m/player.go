@@ -32,7 +32,7 @@ func MakePlayer(file *S3MFile, rate int, options ...common.PlayerOption) *Player
 		player.BPM = 125
 	}
 	for index := range player.channels {
-		player.channels[index] = channel{player: player, buffer: common.MakeAudioBuffer(rate * 2), scope: common.MakeAudioBuffer(max(2, rate/5)), readBuffer: make([]float32, rate*2), selected: -1, volume: 64, pan: file.ChannelPanning[index]}
+		player.channels[index] = channel{player: player, buffer: common.MakeAudioBuffer(rate * 2), scope: common.MakeAudioBuffer(max(2, rate/5)), readBuffer: make([]float32, rate*2), channelState: channelState{selected: -1, volume: 64, pan: file.ChannelPanning[index]}}
 	}
 	player.CurrentOrder = player.findOrder(0)
 	return player

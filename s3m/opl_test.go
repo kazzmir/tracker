@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"log"
+	"slices"
 	"strings"
 	"testing"
 
@@ -73,6 +74,27 @@ func TestLoadAndTriggerAdLibInstrument(t *testing.T) {
 	if count != len(audio) || peak < .01 {
 		t.Fatalf("AdLib note was not audible: %d samples, peak %v", count, peak)
 	}
+	_, restore := player.PlaybackCheckpoint()
+	track.render(960)
+	if n := track.buffer.Read(audio[:]); n != len(audio) {
+		t.Fatalf("original rendered %d samples", n)
+	}
+	// Restoring twice also checks the first restore can't mutate the checkpoint.
+	for range 2 {
+		resumed := player.NewPlayback(48000)
+		resumed.channels[0].mute.Store(true)
+		restore(resumed)
+		resumedTrack := &resumed.channels[0]
+		if !resumedTrack.mute.Load() {
+			t.Fatal("restore changed the current mute")
+		}
+		resumedTrack.render(960)
+		var got [1920]float32
+		if n := resumedTrack.buffer.Read(got[:]); n != len(got) || !slices.Equal(got[:], audio[:]) {
+			t.Fatal("restored FM playback differed from uninterrupted playback")
+		}
+	}
+
 	track.beginRow(Note{Note: 254, ChangeNote: true})
 	track.updateTick(0)
 	track.prepare()
