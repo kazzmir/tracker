@@ -40,11 +40,15 @@ func FramesForMinutes(minutes float64) (int, error) {
 	return int(math.Round(minutes * 60 * SampleRate)), nil
 }
 
-// Encode renders exactly frames PCM frames, padding the last MP3 frame if
-// necessary. Progress, if set, receives the number of PCM frames encoded.
-func Encode(ctx context.Context, pcm io.Reader, format Format, frames int, volume float32, progress func(int)) ([]byte, error) {
+// Encode renders up to frames PCM frames, padding the last MP3 frame if
+// necessary. On cancellation it returns any finalized audio, the number of PCM
+// frames encoded, and the context error. Progress receives the frame count.
+func Encode(ctx context.Context, pcm io.Reader, format Format, frames int, volume float32, progress func(int)) ([]byte, int, error) {
 	if frames <= 0 || frames > MaxMinutes*60*SampleRate {
-		return nil, fmt.Errorf("invalid export duration")
+		return nil, 0, fmt.Errorf("invalid export duration")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
 	}
 	var out bytes.Buffer
 	var mp3 *shine.Encoder
@@ -56,23 +60,24 @@ func Encode(ctx context.Context, pcm io.Reader, format Format, frames int, volum
 		var err error
 		ogg, err = vorbis.NewWriter(&out, vorbis.Options{SampleRate: SampleRate, Channels: 2, Quality: 4})
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	default:
-		return nil, fmt.Errorf("unsupported export format %q", format)
+		return nil, 0, fmt.Errorf("unsupported export format %q", format)
 	}
 
 	var raw [blockFrames * 8]byte
 	var floats [blockFrames * 2]float32
 	var ints [blockFrames * 2]int16
 	lastYield := time.Now()
-	for done := 0; done < frames; {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
+	done := 0
+	for done < frames && ctx.Err() == nil {
 		n := min(blockFrames, frames-done)
 		if _, err := io.ReadFull(pcm, raw[:n*8]); err != nil {
-			return nil, fmt.Errorf("reading song audio: %w", err)
+			return nil, 0, fmt.Errorf("reading song audio: %w", err)
+		}
+		if ctx.Err() != nil {
+			break
 		}
 		for i := range floats[:n*2] {
 			sample := math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:])) * volume
@@ -89,7 +94,7 @@ func Encode(ctx context.Context, pcm io.Reader, format Format, frames int, volum
 			data, length := mp3.EncodeBufferInterleaved(ints[:])
 			out.Write(data[:length])
 		} else if _, err := ogg.Write(floats[:n*2]); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		done += n
 		if progress != nil {
@@ -101,10 +106,16 @@ func Encode(ctx context.Context, pcm io.Reader, format Format, frames int, volum
 			lastYield = time.Now()
 		}
 	}
+	if done == 0 {
+		return nil, 0, ctx.Err()
+	}
 	if ogg != nil {
 		if err := ogg.Close(); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
-	return out.Bytes(), ctx.Err()
+	if done < frames {
+		return out.Bytes(), done, ctx.Err()
+	}
+	return out.Bytes(), done, nil
 }

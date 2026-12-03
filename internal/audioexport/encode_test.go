@@ -26,12 +26,12 @@ func TestEncode(t *testing.T) {
 	for _, format := range []Format{MP3, Ogg} {
 		t.Run(string(format), func(t *testing.T) {
 			var progress int
-			data, err := Encode(t.Context(), bytes.NewReader(pcm), format, frames, 0.6, func(n int) { progress = n })
+			data, rendered, err := Encode(t.Context(), bytes.NewReader(pcm), format, frames, 0.6, func(n int) { progress = n })
 			if err != nil {
 				t.Fatal(err)
 			}
-			if progress != frames {
-				t.Fatalf("progress = %d, want %d", progress, frames)
+			if progress != frames || rendered != frames {
+				t.Fatalf("reported %d in progress and returned %d frames; want %d", progress, rendered, frames)
 			}
 			if format == MP3 {
 				decoder, err := mp3.NewDecoder(bytes.NewReader(data))
@@ -93,8 +93,8 @@ func TestMaxDuration(t *testing.T) {
 	// Verify Encode accepts the limit without rendering the whole track.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := Encode(ctx, nil, MP3, frames, 1, nil); !errors.Is(err, context.Canceled) {
-		t.Fatalf("encoder rejected maximum duration: %v", err)
+	if data, rendered, err := Encode(ctx, nil, MP3, frames, 1, nil); !errors.Is(err, context.Canceled) || rendered != 0 || len(data) != 0 {
+		t.Fatalf("canceled render returned %d bytes, %d frames and %v", len(data), rendered, err)
 	}
 }
 
@@ -107,11 +107,45 @@ func TestInvalidDuration(t *testing.T) {
 }
 
 func TestEncodeCancellation(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	frames := 2 * blockFrames
-	data, err := Encode(ctx, bytes.NewReader(make([]byte, frames*8)), MP3, frames, 1, func(int) { cancel() })
-	if !errors.Is(err, context.Canceled) || len(data) != 0 {
-		t.Fatalf("canceled render returned %d bytes and %v", len(data), err)
+	for _, format := range []Format{MP3, Ogg} {
+		t.Run(string(format), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			pcm := bytes.NewReader(make([]byte, 2*blockFrames*8))
+			data, rendered, err := Encode(ctx, pcm, format, 2*blockFrames, 1, func(int) { cancel() })
+			if !errors.Is(err, context.Canceled) || rendered != blockFrames || pcm.Len() != blockFrames*8 {
+				t.Fatalf("canceled render returned %d frames, left %d unread PCM bytes and returned %v", rendered, pcm.Len(), err)
+			}
+			if format == MP3 {
+				decoder, err := mp3.NewDecoder(bytes.NewReader(data))
+				if err != nil {
+					t.Fatal(err)
+				}
+				n, err := io.Copy(io.Discard, decoder)
+				if err != nil || n != blockFrames*4 {
+					t.Fatalf("decoded %d MP3 bytes, error: %v", n, err)
+				}
+				return
+			}
+			decoder, err := oggvorbis.NewReader(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decoded [blockFrames * 2]float32
+			var total int
+			for {
+				n, err := decoder.Read(decoded[:])
+				total += n
+				if err == io.EOF {
+					break
+				}
+				if err != nil || n == 0 || total > blockFrames*2 {
+					t.Fatalf("read %d Ogg samples, error: %v", total, err)
+				}
+			}
+			if total != blockFrames*2 || decoder.Length() != blockFrames {
+				t.Fatalf("decoded %d Ogg samples (length %d frames)", total, decoder.Length())
+			}
+		})
 	}
 }

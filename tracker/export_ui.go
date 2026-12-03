@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"image/color"
 	"strconv"
@@ -16,6 +18,7 @@ import (
 func makeExportWindow(system SystemInterface, face *text.Face, image *widget.ButtonImage, onClose func()) (*widget.Window, func()) {
 	var window *widget.Window
 	var job *exportJob
+	var stopping bool
 	var result exportResult
 	title := widget.NewContainer(
 		widget.ContainerOpts.BackgroundImage(image.Idle),
@@ -68,10 +71,11 @@ func makeExportWindow(system SystemInterface, face *text.Face, image *widget.But
 			window.RequestRelayout()
 		}
 	}
-	var mp3Button, oggButton, playButton, stopButton, saveButton *widget.Button
+	var mp3Button, oggButton, stopRenderButton, playButton, stopButton, saveButton *widget.Button
 	refresh := func() {
 		mp3Button.GetWidget().Disabled = job != nil
 		oggButton.GetWidget().Disabled = job != nil
+		stopRenderButton.GetWidget().Disabled = job == nil || stopping
 		playButton.GetWidget().Disabled = len(result.data) == 0
 		stopButton.GetWidget().Disabled = len(result.data) == 0
 		saveButton.GetWidget().Disabled = len(result.data) == 0
@@ -102,22 +106,41 @@ func makeExportWindow(system SystemInterface, face *text.Face, image *widget.But
 			select {
 			case result = <-job.result:
 				job = nil
-				if result.err != nil {
+				stopping = false
+				switch {
+				case errors.Is(result.err, context.Canceled):
+					if len(result.data) != 0 {
+						setStatus("Partial export ready: " + result.name)
+					} else {
+						setStatus("Stopped before any audio was rendered.")
+					}
+				case result.err != nil:
 					setStatus(fmt.Sprintf("Export failed: %v", result.err))
-				} else {
+				default:
 					setStatus("Ready: " + result.name)
 				}
 				refresh()
 			default:
-				setStatus(fmt.Sprintf("Rendering… %d%%", job.progress.Load()))
+				if !stopping {
+					setStatus(fmt.Sprintf("Rendering… %d%%", job.progress.Load()))
+				}
 			}
 		})),
 	)
 	formats := row()
 	mp3Button = button("Render MP3", func() { render(audioexport.MP3) })
 	oggButton = button("Render Ogg Vorbis", func() { render(audioexport.Ogg) })
+	stopRenderButton = button("Stop Render", func() {
+		if job != nil && !stopping {
+			stopping = true
+			job.cancel()
+			setStatus("Stopping render…")
+			refresh()
+		}
+	})
 	formats.AddChild(mp3Button)
 	formats.AddChild(oggButton)
+	formats.AddChild(stopRenderButton)
 	contents.AddChild(formats)
 	contents.AddChild(status)
 
