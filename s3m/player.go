@@ -32,7 +32,7 @@ func MakePlayer(file *S3MFile, rate int, options ...common.PlayerOption) *Player
 		player.BPM = 125
 	}
 	for index := range player.channels {
-		player.channels[index] = channel{player: player, buffer: common.MakeAudioBuffer(rate * 2), scope: common.MakeAudioBuffer(max(2, rate/5)), readBuffer: make([]float32, rate*2), selected: -1, volume: 64, pan: file.ChannelPanning[index]}
+		player.channels[index] = channel{player: player, buffer: common.MakeAudioBuffer(rate * 2), scope: common.MakeAudioBuffer(max(2, rate/5)), readBuffer: make([]float32, rate*2), channelState: channelState{selected: -1, volume: 64, pan: file.ChannelPanning[index]}}
 	}
 	player.CurrentOrder = player.findOrder(0)
 	return player
@@ -120,13 +120,26 @@ func (player *Player) Update(seconds float32) {
 	}
 }
 
+// NewPlayback starts an independent player with the current channel mutes.
+func (player *Player) NewPlayback(rate int) *Player {
+	offline := MakePlayer(player.S3M, rate)
+	for index := range player.channels {
+		offline.channels[index].mute.Store(player.channels[index].mute.Load())
+	}
+	return offline
+}
+
+// DiscardAudio drops buffered output without changing the playback state.
+func (player *Player) DiscardAudio() {
+	for index := range player.channels {
+		player.channels[index].buffer.Clear()
+		player.channels[index].scope.Clear()
+	}
+}
+
 // NewLoopingPCM starts an independent stereo render with the current channel mutes.
 func (player *Player) NewLoopingPCM(rate int) io.Reader {
-	offline := MakePlayer(player.S3M, rate)
-	for i := range player.channels {
-		offline.channels[i].mute.Store(player.channels[i].mute.Load())
-	}
-	return offline.renderToPCM(true)
+	return player.NewPlayback(rate).renderToPCM(true)
 }
 
 // RenderToPCM produces one pass of interleaved stereo float32 PCM.

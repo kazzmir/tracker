@@ -12,6 +12,10 @@ type channel struct {
 	buffer, scope                                        *common.AudioBuffer
 	readBuffer                                           []float32
 	mute                                                 atomic.Bool
+	channelState
+}
+
+type channelState struct {
 	note                                                 Note
 	selected, volume, pan                                int
 	voice                                                *Instrument

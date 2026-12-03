@@ -104,6 +104,8 @@ type UIPlayer interface {
 type SystemInterface interface {
     GetFiles() []string
     DoPause()
+    PlaybackTime() (seconds int64, seeking bool)
+    SkipTime(seconds int)
     GetSampleRate() int
     LoadSong(name string)
     GetGlobalVolume() int
@@ -635,20 +637,16 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
         return window
     }
 
-    secondTimer := time.NewTicker(1 * time.Second)
-
     doPause := func() {
         if !windowActive {
             pauseWindow = makePauseWindow()
             pauseWindow.SetLocation(image.Rect(200, 180, 400, 180 + 100))
             ui.AddWindow(pauseWindow)
             windowActive = true
-            secondTimer.Stop()
             system.DoPause()
         } else if pauseWindow != nil {
             pauseWindow.Close()
             pauseWindow = nil
-            secondTimer.Reset(1 * time.Second)
             windowActive = false
             system.DoPause()
         }
@@ -702,27 +700,29 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
     )
 
     var timerText *widget.Text
-    currentSeconds := 0
+    var lastSeconds int64
+    var wasSeeking bool
     timerText = widget.NewText(
-        widget.TextOpts.Text(fmt.Sprintf("Time: 0:00"), &face, color.White),
-        widget.TextOpts.WidgetOpts(
-            widget.WidgetOpts.OnUpdate(func (w widget.HasWidget){
-                select {
-                    case <-secondTimer.C:
-                        currentSeconds += 1
-                        minutes := currentSeconds / 60
-                        seconds := currentSeconds % 60
-                        timerText.Label = fmt.Sprintf("Time: %d:%02d", minutes, seconds)
-                    default:
-                }
-            }),
-        ),
+        widget.TextOpts.Text("Time: 0:00", &face, color.White),
+        widget.TextOpts.WidgetOpts(widget.WidgetOpts.OnUpdate(func(widget.HasWidget) {
+            seconds, seeking := system.PlaybackTime()
+            if seconds == lastSeconds && seeking == wasSeeking {
+                return
+            }
+            title := "Time"
+            if seeking {
+                title = "Seeking"
+            }
+            timerText.Label = fmt.Sprintf("%s: %d:%02d", title, seconds/60, seconds%60)
+            lastSeconds, wasSeeking = seconds, seeking
+        })),
     )
 
     infoContainer.AddChild(orderText)
     infoContainer.AddChild(patternText)
     infoContainer.AddChild(speedText)
     infoContainer.AddChild(timerText)
+    infoContainer.AddChild(makeSkipControls(player, system, &face, buttonImage))
 
     rootContainer.AddChild(topContainer)
 
@@ -943,7 +943,7 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
 
     var updateSpectrum func(bool, float64, float64)
     drawSpectrum := func() {}
-    if source, ok := player.(spectrumSource); ok {
+    if source, ok := player.(spectrumSource); ok && player.GetChannelCount() > 0 {
         rate := system.GetSampleRate()
         spectrum := newSpectrum(rate)
         image := ebiten.NewImage(spectrumWidth, spectrumHeight)

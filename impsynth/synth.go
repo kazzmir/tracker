@@ -211,6 +211,13 @@ func init() {
 	buildOPLWave0LUT()
 }
 
+// Clone copies the chip state without retaining scratch output buffers.
+func (synth *Synth) Clone() *Synth {
+	cloned := *synth
+	cloned.stereoBuf, cloned.monoBuf = nil, nil
+	return &cloned
+}
+
 // New creates a synth at the provided sample rate.
 func New(sampleRate int) *Synth {
 	if sampleRate <= 0 {

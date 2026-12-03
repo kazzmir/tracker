@@ -145,13 +145,26 @@ func (player *Player) Update(seconds float32) {
 	}
 }
 
+// NewPlayback starts an independent player with the current channel mutes.
+func (player *Player) NewPlayback(rate int) *Player {
+	offline := MakePlayer(player.module, rate)
+	for index := range player.channels {
+		offline.channels[index].mute.Store(player.channels[index].mute.Load())
+	}
+	return offline
+}
+
+// DiscardAudio drops buffered output without changing the playback state.
+func (player *Player) DiscardAudio() {
+	for index := range player.channels {
+		player.channels[index].buffer.Clear()
+		player.channels[index].scope.Clear()
+	}
+}
+
 // NewLoopingPCM starts an independent stereo render with the current channel mutes.
 func (player *Player) NewLoopingPCM(rate int) io.Reader {
-	offline := MakePlayer(player.module, rate)
-	for i := range player.channels {
-		offline.channels[i].mute.Store(player.channels[i].mute.Load())
-	}
-	return offline.renderToPCM(true)
+	return player.NewPlayback(rate).renderToPCM(true)
 }
 
 // RenderToPCM renders one pass as interleaved little-endian stereo float32.
@@ -331,6 +344,10 @@ type channel struct {
 	buffer, scope                                                 *common.AudioBuffer
 	readBuffer                                                    []float32
 	mute                                                          atomic.Bool
+	channelState
+}
+
+type channelState struct {
 	voice                                                         voice
 	tails                                                         []voice
 	note                                                          Note

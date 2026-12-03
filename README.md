@@ -19,6 +19,13 @@ Or render the file to a wav output
  $ go run ./tracker -wav output.wav somefile.s3m
 ```
 
+### Skip during playback
+
+Use the numbered rewind and fast-forward icons below the song timer to jump
+backward or forward by 5, 10, 30, or 60 seconds. The controls also work while
+paused. Rewinding restores a playback checkpoint saved every 15 seconds, then
+runs forward to the target. Rewinding past the beginning stops at `0:00`.
+
 ### Export audio from the UI
 
 Choose **Export Audio**, enter a duration in minutes (0.01–1000, decimals allowed),

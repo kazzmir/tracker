@@ -70,7 +70,7 @@ func TestSamplePanRestoresChannelPanOnNextNote(test *testing.T) {
 
 func TestPanbrelloKeepsBasePan(test *testing.T) {
 	player := &Player{module: &Module{flags: 9}, speed: 6}
-	track := channel{player: player, pan: 128, panbrelloPhase: 64}
+	track := channel{player: player, channelState: channelState{pan: 128, panbrelloPhase: 64}}
 	track.beginRow(Note{command: effect('Y'), param: 0x84, fields: hasCommand})
 	track.updateTick(0)
 	if track.pan != 128 || track.voice.panOffset != 32 || track.panbrelloPhase != 72 {
@@ -84,7 +84,7 @@ func TestPanbrelloKeepsBasePan(test *testing.T) {
 }
 
 func TestAmigaSlideTruncatesEachTick(test *testing.T) {
-	track := channel{player: &Player{module: &Module{}}, porta: 8363}
+	track := channel{player: &Player{module: &Module{}}, channelState: channelState{porta: 8363}}
 	track.pitchSlide(-4)
 	if track.porta != 8343 {
 		test.Fatalf("slide frequency %v, want 8343 Hz", track.porta)
