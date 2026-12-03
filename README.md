@@ -21,7 +21,7 @@ Or render the file to a wav output
 
 ### Export audio from the UI
 
-Choose **Export Audio**, enter a duration in minutes (0.01–30, decimals allowed),
+Choose **Export Audio**, enter a duration in minutes (0.01–90, decimals allowed),
 and select **Render MP3** or **Render Ogg Vorbis**. The export starts at the
 beginning, loops as needed, and uses the volume and channel mutes at the time of
 export. Use **Play** to preview the encoded file, **Save** to write a new file in

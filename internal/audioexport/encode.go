@@ -28,9 +28,14 @@ const (
 	Ogg Format = "ogg"
 )
 
+const (
+	MinMinutes = 0.01
+	MaxMinutes = 90
+)
+
 func FramesForMinutes(minutes float64) (int, error) {
-	if !(minutes >= 0.01 && minutes <= 30) {
-		return 0, fmt.Errorf("enter 0.01 to 30 minutes")
+	if !(minutes >= MinMinutes && minutes <= MaxMinutes) {
+		return 0, fmt.Errorf("enter %g to %d minutes", MinMinutes, MaxMinutes)
 	}
 	return int(math.Round(minutes * 60 * SampleRate)), nil
 }
@@ -38,7 +43,7 @@ func FramesForMinutes(minutes float64) (int, error) {
 // Encode renders exactly frames PCM frames, padding the last MP3 frame if
 // necessary. Progress, if set, receives the number of PCM frames encoded.
 func Encode(ctx context.Context, pcm io.Reader, format Format, frames int, volume float32, progress func(int)) ([]byte, error) {
-	if frames <= 0 || frames > 30*60*SampleRate {
+	if frames <= 0 || frames > MaxMinutes*60*SampleRate {
 		return nil, fmt.Errorf("invalid export duration")
 	}
 	var out bytes.Buffer

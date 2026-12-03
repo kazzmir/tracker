@@ -48,7 +48,8 @@ func makeExportWindow(system SystemInterface, face *text.Face, image *widget.But
 	}
 
 	duration := row()
-	duration.AddChild(widget.NewText(widget.TextOpts.Text("Minutes (0.01–30):", face, color.White)))
+	durationLabel := fmt.Sprintf("Minutes (%g–%d):", audioexport.MinMinutes, audioexport.MaxMinutes)
+	duration.AddChild(widget.NewText(widget.TextOpts.Text(durationLabel, face, color.White)))
 	input := widget.NewTextInput(
 		widget.TextInputOpts.Face(face),
 		widget.TextInputOpts.Image(&widget.TextInputImage{Idle: uiimage.NewNineSliceColor(color.NRGBA{R: 32, G: 32, B: 32, A: 255})}),
@@ -78,7 +79,7 @@ func makeExportWindow(system SystemInterface, face *text.Face, image *widget.But
 	render := func(format audioexport.Format) {
 		minutes, err := strconv.ParseFloat(strings.TrimSpace(input.GetText()), 64)
 		if err != nil {
-			setStatus("Enter 0.01 to 30 minutes (for example, 1.5).")
+			setStatus(fmt.Sprintf("Enter %g to %d minutes (for example, 1.5).", audioexport.MinMinutes, audioexport.MaxMinutes))
 			return
 		}
 		job, err = system.startExport(minutes, format)

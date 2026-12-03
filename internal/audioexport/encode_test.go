@@ -85,8 +85,21 @@ func TestEncode(t *testing.T) {
 	}
 }
 
+func TestMaxDuration(t *testing.T) {
+	frames, err := FramesForMinutes(90)
+	if want := 90 * 60 * SampleRate; err != nil || frames != want {
+		t.Fatalf("90 minutes: got %d frames and %v, want %d frames", frames, err, want)
+	}
+	// Verify Encode accepts the limit without rendering the whole track.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := Encode(ctx, nil, MP3, frames, 1, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("encoder rejected maximum duration: %v", err)
+	}
+}
+
 func TestInvalidDuration(t *testing.T) {
-	for _, minutes := range []float64{0, -1, 31, math.NaN(), math.Inf(1)} {
+	for _, minutes := range []float64{0, -1, 90.01, math.NaN(), math.Inf(1)} {
 		if _, err := FramesForMinutes(minutes); err == nil {
 			t.Errorf("accepted invalid duration %v", minutes)
 		}
