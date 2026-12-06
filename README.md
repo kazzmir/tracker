@@ -1,6 +1,6 @@
 # About
 
-A mod/s3m tracker written in Golang and Ebiten
+A mod/s3m/xm/it tracker written in Golang and Ebiten
 
 ![tracker](./screenshot1.png)
 
