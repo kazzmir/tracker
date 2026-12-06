@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ebitenui/ebitenui/widget"
+	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/kazzmir/tracker/xm"
 )
 
@@ -24,15 +25,15 @@ func TestPatternViewFollowsXMRowCount(t *testing.T) {
 	}
 	hooks, view := makeChannelView(player, &face)
 	player.SetOnChangeOrder(hooks.UpdateOrder)
+	view.SetLocation(image.Rect(0, 0, 600, 650))
+	view.Render(ebiten.NewImage(600, 650))
 
 	checkRows := func(count int) int {
 		t.Helper()
 		var scroll float64
 		var contentHeight int
-		for index, child := range view.Children() {
-			column := child.(*widget.Container)
-			scroller := column.Children()[1].(*widget.ScrollContainer)
-			scroller.SetLocation(image.Rect(0, 0, 100, 650))
+		for index, child := range view.Children()[module.Channels+1:] {
+			scroller := child.(*widget.ScrollContainer)
 			if scroller.ScrollTop != 0 {
 				t.Fatal("scroll position was not reset on order change")
 			}
@@ -60,5 +61,49 @@ func TestPatternViewFollowsXMRowCount(t *testing.T) {
 	player.NextOrder()
 	if height := checkRows(128); height != long {
 		t.Fatalf("long pattern height after switching back: got %d, want %d", height, long)
+	}
+}
+
+type patternTestSystem struct{ SystemInterface }
+
+func (patternTestSystem) GetSampleRate() int   { return 48000 }
+func (patternTestSystem) GetGlobalVolume() int { return 50 }
+
+func TestPatternViewFillsAvailableHeight(t *testing.T) {
+	module := &xm.XMFile{
+		Channels: 2,
+		Orders:   []byte{0},
+		Patterns: []xm.Pattern{{Rows: 128}},
+	}
+	ui, hooks := makeUI(xm.MakePlayer(module, 48000), patternTestSystem{})
+	root := ui.Container
+	mainView := root.Children()[len(root.Children())-1].(*widget.Container)
+	pattern := mainView.Children()[0].(*widget.Container)
+	scrollers := pattern.Children()[module.Channels+1:]
+	hooks.UpdateRow(48)
+
+	var top int
+	var previousScroll float64
+	for _, height := range []int{800, 1000, 500} {
+		root.SetLocation(image.Rect(0, 0, 1200, height))
+		screen := ebiten.NewImage(1200, height)
+		root.Render(screen)
+		screen.Deallocate()
+
+		first := scrollers[0].(*widget.ScrollContainer)
+		viewport := first.ViewRect()
+		if viewport.Max.Y != height || viewport.Dy() <= 0 {
+			t.Fatalf("pattern viewport %v does not fill window height %d", viewport, height)
+		}
+		if top != 0 && (viewport.Min.Y != top || first.ScrollTop == previousScroll) {
+			t.Fatalf("viewport or scroll position did not adjust after resize: %v, %v", viewport, first.ScrollTop)
+		}
+		for _, child := range scrollers[1:] {
+			scroller := child.(*widget.ScrollContainer)
+			if rect := scroller.ViewRect(); rect.Min.Y != viewport.Min.Y || rect.Max.Y != viewport.Max.Y || scroller.ScrollTop != first.ScrollTop {
+				t.Fatal("row numbers and channel columns are out of sync")
+			}
+		}
+		top, previousScroll = viewport.Min.Y, first.ScrollTop
 	}
 }

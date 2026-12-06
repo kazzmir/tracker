@@ -76,10 +76,11 @@ func makeExportWindow(system SystemInterface, face *text.Face, image *widget.But
 		mp3Button.GetWidget().Disabled = job != nil
 		oggButton.GetWidget().Disabled = job != nil
 		stopWidget := stopRenderButton.GetWidget()
-		stopWidget.Visibility = widget.Visibility_Hide
 		stopWidget.Disabled = job == nil || stopping
-		if !stopWidget.Disabled {
-			stopWidget.Visibility = widget.Visibility_Show
+		if stopWidget.Disabled {
+			stopWidget.SetVisibility(widget.Visibility_Hide)
+		} else {
+			stopWidget.SetVisibility(widget.Visibility_Show)
 		}
 		playButton.GetWidget().Disabled = len(result.data) == 0
 		stopButton.GetWidget().Disabled = len(result.data) == 0
