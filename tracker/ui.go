@@ -204,17 +204,29 @@ func makeNoteView(player UIPlayer, face *text.Face) (UIHooks, *widget.Container)
     return uiHooks, container
 }
 
+type patternGridLayout struct {
+    *widget.GridLayout
+    syncScroll func()
+}
+
+func (layout *patternGridLayout) Layout(children []widget.PreferredSizeLocateableWidget, rect image.Rectangle) {
+    layout.GridLayout.Layout(children, rect)
+    layout.syncScroll()
+}
+
 func makeChannelView(player UIPlayer, face *text.Face) (UIHooks, *widget.Container) {
-    channels := widget.NewContainer(
-        widget.ContainerOpts.Layout(widget.NewRowLayout(
-            widget.RowLayoutOpts.Direction(widget.DirectionHorizontal),
-            widget.RowLayoutOpts.Spacing(8),
-        )),
-    )
+    channelCount := player.GetChannelCount()
+    layout := &patternGridLayout{
+        GridLayout: widget.NewGridLayout(
+            widget.GridLayoutOpts.Columns(channelCount + 1),
+            widget.GridLayoutOpts.Spacing(8, 2),
+            widget.GridLayoutOpts.Weights(nil, []float64{0, 1}),
+        ),
+    }
+    channels := widget.NewContainer(widget.ContainerOpts.Layout(layout))
 
     const rowSpacing = 2
     const trailingRows = 10
-    const viewportHeight = 650
 
     rowNumbers := widget.NewContainer(
         widget.ContainerOpts.Layout(widget.NewRowLayout(
@@ -264,50 +276,19 @@ func makeChannelView(player UIPlayer, face *text.Face) (UIHooks, *widget.Contain
         return widget.NewScrollContainer(
             widget.ScrollContainerOpts.Content(content),
             widget.ScrollContainerOpts.StretchContentWidth(),
-            widget.ScrollContainerOpts.WidgetOpts(
-                widget.WidgetOpts.LayoutData(widget.RowLayoutData{
-                    // FIXME: use a grid layout to automatically stretch the container
-                    // row layout doesn't seem to stretch the container to the viewable area
-                    MaxHeight: viewportHeight,
-                }),
-            ),
             widget.ScrollContainerOpts.Image(&widget.ScrollContainerImage{
                 Idle: ui_image.NewNineSliceColor(color.NRGBA{R: 32, G: 32, B: 32, A: 255}),
-                Mask: ui_image.NewNineSliceColor(color.NRGBA{R: 255, G: 255, B: 255, A: 255}),
             }),
         )
     }
 
-    var scrollers []*widget.ScrollContainer
+    scrollers := []*widget.ScrollContainer{makeRowScroller(rowNumbers)}
 
-    rowNumberScroller := makeRowScroller(rowNumbers)
-    scrollers = append(scrollers, rowNumberScroller)
-
-    extraContainer := widget.NewContainer(
-        widget.ContainerOpts.Layout(widget.NewRowLayout(
-            widget.RowLayoutOpts.Direction(widget.DirectionVertical),
-            widget.RowLayoutOpts.Spacing(2),
-        )),
-        widget.ContainerOpts.BackgroundImage(ui_image.NewNineSliceColor(color.NRGBA{R: 32, G: 32, B: 32, A: 255})),
-    )
-    extraContainer.AddChild(widget.NewText(
-        widget.TextOpts.Text(" ", face, color.White),
-    ))
-    extraContainer.AddChild(rowNumberScroller)
-
-    channels.AddChild(extraContainer)
+    // A shared header row keeps the row numbers and channels vertically aligned.
+    channels.AddChild(widget.NewText(widget.TextOpts.Text(" ", face, color.White)))
 
     var channelColumn []*widget.Container
-    for i := range player.GetChannelCount() {
-        column := widget.NewContainer(
-            widget.ContainerOpts.Layout(widget.NewRowLayout(
-                widget.RowLayoutOpts.Direction(widget.DirectionVertical),
-                widget.RowLayoutOpts.Spacing(2),
-            )),
-            widget.ContainerOpts.BackgroundImage(ui_image.NewNineSliceColor(color.NRGBA{R: 32, G: 32, B: 32, A: 255})),
-        )
-
-        var channelButton *widget.Button
+    for i := range channelCount {
 
         unmutedImage := &widget.ButtonImage{
             Idle: ui_image.NewNineSliceColor(color.NRGBA{R: 0x0f, G: 0x58, B: 0x70, A: 255}),
@@ -317,7 +298,7 @@ func makeChannelView(player UIPlayer, face *text.Face) (UIHooks, *widget.Contain
             PressedHover: ui_image.NewNineSliceColor(color.NRGBA{R: 0xd6, G: 0x33, B: 0x15, A: 255}),
         }
 
-        channelButton = widget.NewButton(
+        channelButton := widget.NewButton(
             widget.ButtonOpts.Image(unmutedImage),
             widget.ButtonOpts.Text(fmt.Sprintf("Channel %d", i+1), face, &widget.ButtonTextColor{
                 Idle: color.White,
@@ -334,7 +315,7 @@ func makeChannelView(player UIPlayer, face *text.Face) (UIHooks, *widget.Contain
             }),
         )
 
-        column.AddChild(channelButton)
+        channels.AddChild(channelButton)
 
         background := color.NRGBA{R: 64, G: 64, B: 64, A: 255}
         if i % 2 == 0 {
@@ -349,13 +330,11 @@ func makeChannelView(player UIPlayer, face *text.Face) (UIHooks, *widget.Contain
             widget.ContainerOpts.BackgroundImage(ui_image.NewNineSliceColor(background)),
         )
 
-        scroller := makeRowScroller(data)
-        scrollers = append(scrollers, scroller)
-
-        column.AddChild(scroller)
-
+        scrollers = append(scrollers, makeRowScroller(data))
         channelColumn = append(channelColumn, data)
-        channels.AddChild(column)
+    }
+    for _, scroller := range scrollers {
+        channels.AddChild(scroller)
     }
 
     setupChannels := func() {
@@ -388,26 +367,33 @@ func makeChannelView(player UIPlayer, face *text.Face) (UIHooks, *widget.Contain
     setupChannels()
     _, contentHeight := rowNumbers.PreferredSize()
 
+    // Recompute against the new viewport after layout, even while playback is paused.
+    layout.syncScroll = func() {
+        if currentRowHighlight < 0 {
+            return
+        }
+        height := scrollers[0].ViewRect().Dy()
+        scroll := 0.0
+        if height > 0 && height < contentHeight {
+            pitch := rowHeight + rowSpacing
+            top := max(0, currentRowHighlight-height/pitch/2) * pitch
+            scroll = min(1, float64(top)/float64(contentHeight-height))
+        }
+        for _, scroller := range scrollers {
+            scroller.ScrollTop = scroll
+        }
+    }
+
     uiHooks := UIHooks{
         UpdateRow: func(row int) {
             if row >= 0 && row < len(rowContainers) {
-                pitch := rowHeight + rowSpacing
-                for _, scroller := range scrollers {
-                    height := scroller.ViewRect().Dy()
-                    if height <= 0 {
-                        height = viewportHeight
-                    }
-                    scrollable := max(1, contentHeight-height)
-                    top := max(0, row-max(0, height/pitch/2)) * pitch
-                    scroller.ScrollTop = min(1, float64(top)/float64(scrollable))
-                }
-
                 if currentRowHighlight >= 0 {
                     for _, container := range rowContainers[currentRowHighlight] {
                         container.SetBackgroundImage(nil)
                     }
                 }
                 currentRowHighlight = row
+                layout.syncScroll()
                 for _, container := range rowContainers[row] {
                     container.SetBackgroundImage(ui_image.NewNineSliceColor(color.NRGBA{R: 255, G: 0, B: 0, A: 128}))
                 }
@@ -424,6 +410,7 @@ func makeChannelView(player UIPlayer, face *text.Face) (UIHooks, *widget.Contain
 
 // data is an array of float32 sample values representing the audio waveform, in stereo
 func renderScope(img *ebiten.Image, data []float32, stereo bool) {
+    img.Fill(color.Black)
     if len(data) == 0 {
         return
     }
@@ -433,7 +420,6 @@ func renderScope(img *ebiten.Image, data []float32, stereo bool) {
         positionIncrement = 2
     }
 
-    img.Fill(color.Black)
     x := 0
 
     position := 0
@@ -652,11 +638,18 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
         }
     }
 
+    source, hasSpectrum := player.(spectrumSource)
+    showSpectrum := hasSpectrum && player.GetChannelCount() > 0
+    // The info, spectrum (if present), and scopes keep their preferred heights.
+    rootRows := []float64{0, 0, 1}
+    if showSpectrum {
+        rootRows = []float64{0, 0, 0, 1}
+    }
     rootContainer := widget.NewContainer(
-        widget.ContainerOpts.Layout(widget.NewRowLayout(
-            widget.RowLayoutOpts.Direction(widget.DirectionVertical),
-            widget.RowLayoutOpts.Spacing(2),
-            // widget.RowLayoutOpts.Padding(widget.Insets{Top: 0, Bottom: 0}),
+        widget.ContainerOpts.Layout(widget.NewGridLayout(
+            widget.GridLayoutOpts.Columns(1),
+            widget.GridLayoutOpts.Spacing(0, 2),
+            widget.GridLayoutOpts.Weights([]float64{1}, rootRows),
         )),
         widget.ContainerOpts.BackgroundImage(ui_image.NewNineSliceColor(color.NRGBA{R: 32, G: 32, B: 32, A: 255})),
     )
@@ -667,11 +660,6 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
             widget.GridLayoutOpts.DefaultStretch(true, true),
             widget.GridLayoutOpts.Stretch([]bool{true, false, true}, []bool{true, false}),
         )),
-        widget.ContainerOpts.WidgetOpts(
-            widget.WidgetOpts.LayoutData(widget.RowLayoutData{
-                Stretch: true,
-            }),
-        ),
     )
 
     // put info stuff here
@@ -882,10 +870,15 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
         }
 
         scopeData := make([]float32, scopeSize * 2)
+        lastSamples := make([][]float32, len(scopes))
         updateScopes = func() {
-            for n := range player.GetChannelCount() {
-                data := player.GetChannelData(n, scopeData)
-                renderScope(scopes[n], scopeData[0:data], player.IsStereo())
+            for n, scope := range scopes {
+                samples := scopeData[:player.GetChannelData(n, scopeData)]
+                if slices.Equal(samples, lastSamples[n]) {
+                    continue
+                }
+                lastSamples[n] = append(lastSamples[n][:0], samples...)
+                renderScope(scope, samples, player.IsStereo())
             }
         }
     }
@@ -943,7 +936,7 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
 
     var updateSpectrum func(bool, float64, float64)
     drawSpectrum := func() {}
-    if source, ok := player.(spectrumSource); ok && player.GetChannelCount() > 0 {
+    if showSpectrum {
         rate := system.GetSampleRate()
         spectrum := newSpectrum(rate)
         image := ebiten.NewImage(spectrumWidth, spectrumHeight)
@@ -963,12 +956,25 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
                 spectrum.update(nil, 0, elapsed)
             }
         }
-        drawSpectrum = func() { spectrum.draw(image) }
+        // Multiple frames may render between spectrum updates. Reuse the image
+        // until the displayed levels change (including when the bars decay).
+        var lastLevels [spectrumBars]float64
+        drawn := false
+        drawSpectrum = func() {
+            if !drawn || lastLevels != spectrum.levels {
+                spectrum.draw(image)
+                lastLevels = spectrum.levels
+                drawn = true
+            }
+        }
     }
     rootContainer.AddChild(oscilloscopes)
 
     mainView := widget.NewContainer(
-        widget.ContainerOpts.Layout(widget.NewRowLayout()),
+        widget.ContainerOpts.Layout(widget.NewGridLayout(
+            widget.GridLayoutOpts.Columns(1),
+            widget.GridLayoutOpts.Weights([]float64{1}, []float64{1}),
+        )),
     )
 
     channelHooks, channelUI := makeChannelView(player, &face)

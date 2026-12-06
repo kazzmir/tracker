@@ -243,9 +243,24 @@ func (engine *Engine) closePlaybackAudio() {
     engine.Players = nil
 }
 
+// playbackPCM pads a live channel underrun with silence. The mixer expects
+// progress while filling its buffer and otherwise spins on an empty read.
+// Keep this at the device boundary so offline rendering still sees the actual
+// number of samples produced.
+type playbackPCM struct{ io.Reader }
+
+func (pcm playbackPCM) Read(dst []byte) (int, error) {
+    n, err := pcm.Reader.Read(dst)
+    if err != nil {
+        return n, err
+    }
+    clear(dst[n:])
+    return len(dst), nil
+}
+
 func (engine *Engine) openPlaybackAudio() {
     for _, channel := range engine.Player.GetChannelReaders() {
-        playChannel, err := engine.AudioContext.NewPlayerF32(channel)
+        playChannel, err := engine.AudioContext.NewPlayerF32(playbackPCM{channel})
         if err != nil {
             log.Printf("Could not create audio player for channel: %v", err)
             continue
