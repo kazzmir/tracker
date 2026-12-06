@@ -249,8 +249,8 @@ func (engine *Engine) closePlaybackAudio() {
 // number of samples produced.
 type playbackPCM struct{ io.Reader }
 
-func (p playbackPCM) Read(dst []byte) (int, error) {
-    n, err := p.Reader.Read(dst)
+func (pcm playbackPCM) Read(dst []byte) (int, error) {
+    n, err := pcm.Reader.Read(dst)
     if err != nil {
         return n, err
     }

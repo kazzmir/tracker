@@ -209,9 +209,9 @@ type patternGridLayout struct {
     syncScroll func()
 }
 
-func (g *patternGridLayout) Layout(children []widget.PreferredSizeLocateableWidget, rect image.Rectangle) {
-    g.GridLayout.Layout(children, rect)
-    g.syncScroll()
+func (layout *patternGridLayout) Layout(children []widget.PreferredSizeLocateableWidget, rect image.Rectangle) {
+    layout.GridLayout.Layout(children, rect)
+    layout.syncScroll()
 }
 
 func makeChannelView(player UIPlayer, face *text.Face) (UIHooks, *widget.Container) {

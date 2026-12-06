@@ -31,4 +31,4 @@ func TestPlaybackPCMPreservesEOF(t *testing.T) {
 
 type readFunc func([]byte) (int, error)
 
-func (f readFunc) Read(dst []byte) (int, error) { return f(dst) }
+func (read readFunc) Read(dst []byte) (int, error) { return read(dst) }
