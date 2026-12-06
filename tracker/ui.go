@@ -408,39 +408,32 @@ func makeChannelView(player UIPlayer, face *text.Face) (UIHooks, *widget.Contain
     return uiHooks, channels
 }
 
-// data is an array of float32 sample values representing the audio waveform, in stereo
-func renderScope(img *ebiten.Image, data []float32, stereo bool) {
+// scopeRenderer reuses path storage across channels and redraws.
+type scopeRenderer struct {
+    waveform, stroke vector.Path
+}
+
+func (renderer *scopeRenderer) draw(img *ebiten.Image, data []float32, stereo bool) {
     img.Fill(color.Black)
-    if len(data) == 0 {
+    stride := 1
+    if stereo {
+        stride = 2
+    }
+    if len(data) <= stride {
         return
     }
 
-    positionIncrement := 1
-    if stereo {
-        positionIncrement = 2
+    // Submit the waveform as one stroke instead of allocating and tessellating
+    // a separate antialiased path for every pair of adjacent samples.
+    width, center := img.Bounds().Dx(), img.Bounds().Dy() / 2
+    renderer.waveform.Reset()
+    renderer.waveform.MoveTo(0, float32(center + int(data[0]*float32(center))))
+    for x, sample := 1, stride; x < width && sample < len(data); x, sample = x+1, sample+stride {
+        renderer.waveform.LineTo(float32(x), float32(center + int(data[sample]*float32(center))))
     }
-
-    x := 0
-
-    position := 0
-    last_x := 0
-    last_y := img.Bounds().Dy() / 2 + int(data[position] * float32(img.Bounds().Dy() / 2))
-
-    x += 1
-    position += positionIncrement
-
-    for x < img.Bounds().Dx() && position < len(data) {
-        sample := data[position]
-
-        new_y := img.Bounds().Dy() / 2 + int(sample * float32(img.Bounds().Dy() / 2))
-
-        vector.StrokeLine(img, float32(last_x), float32(last_y), float32(x), float32(new_y), 1, color.White, true)
-        last_x = x
-        last_y = new_y
-
-        x += 1
-        position += positionIncrement
-    }
+    renderer.stroke.Reset()
+    renderer.stroke.AddStroke(&renderer.waveform, &vector.AddStrokeOptions{StrokeOptions: vector.StrokeOptions{Width: 1}})
+    vector.FillPath(img, &renderer.stroke, nil, &vector.DrawPathOptions{AntiAlias: true})
 }
 
 func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
@@ -871,6 +864,7 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
 
         scopeData := make([]float32, scopeSize * 2)
         lastSamples := make([][]float32, len(scopes))
+        var renderer scopeRenderer
         updateScopes = func() {
             for n, scope := range scopes {
                 samples := scopeData[:player.GetChannelData(n, scopeData)]
@@ -878,7 +872,7 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
                     continue
                 }
                 lastSamples[n] = append(lastSamples[n][:0], samples...)
-                renderScope(scope, samples, player.IsStereo())
+                renderer.draw(scope, samples, player.IsStereo())
             }
         }
     }

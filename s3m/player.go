@@ -32,7 +32,7 @@ func MakePlayer(file *S3MFile, rate int, options ...common.PlayerOption) *Player
 		player.BPM = 125
 	}
 	for index := range player.channels {
-		player.channels[index] = channel{player: player, buffer: common.MakeAudioBuffer(rate * 2), scope: common.MakeAudioBuffer(max(2, rate/5)), readBuffer: make([]float32, rate*2), channelState: channelState{selected: -1, volume: 64, pan: file.ChannelPanning[index]}}
+		player.channels[index] = channel{player: player, buffer: common.MakeAudioBuffer(rate * 2), scope: common.MakeAudioBuffer(max(2, rate/5)), channelState: channelState{selected: -1, volume: 64, pan: file.ChannelPanning[index]}}
 	}
 	player.CurrentOrder = player.findOrder(0)
 	return player
@@ -211,20 +211,12 @@ func (player *Player) renderToPCM(loop bool) io.Reader {
 }
 
 func (track *channel) Read(dst []byte) (int, error) {
-	count := min(len(track.readBuffer), len(dst)/8*2)
-	samples := track.readBuffer[:count]
-	count = track.buffer.Read(samples)
-	if track.mute.Load() {
-		clear(samples[:count])
-	}
-	for index, value := range samples[:count] {
-		binary.LittleEndian.PutUint32(dst[index*4:], math.Float32bits(value))
-	}
+	count := track.buffer.ReadStereoPCM(dst, track.mute.Load())
 	if count == 0 && runtime.GOOS == "js" && len(dst) >= 8 {
 		clear(dst[:8])
 		return 8, nil
 	}
-	return count * 4, nil
+	return count, nil
 }
 
 func (player *Player) GetPattern() int {

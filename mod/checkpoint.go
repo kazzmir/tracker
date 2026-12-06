@@ -9,7 +9,7 @@ func (player *Player) PlaybackCheckpoint() (int, func(*Player)) {
 	channels := make([]Channel, len(player.Channels))
 	for index, channel := range player.Channels {
 		saved := *channel
-		saved.Player, saved.AudioBuffer, saved.ScopeBuffer, saved.buffer = nil, nil, nil, nil
+		saved.Player, saved.AudioBuffer, saved.ScopeBuffer = nil, nil, nil
 		channels[index] = saved
 	}
 	return player.CurrentRow, func(target *Player) {
@@ -18,7 +18,7 @@ func (player *Player) PlaybackCheckpoint() (int, func(*Player)) {
 		*target = stateWithChannels
 		for index, channel := range target.Channels {
 			saved := channels[index]
-			saved.Player, saved.AudioBuffer, saved.ScopeBuffer, saved.buffer = target, channel.AudioBuffer, channel.ScopeBuffer, channel.buffer
+			saved.Player, saved.AudioBuffer, saved.ScopeBuffer = target, channel.AudioBuffer, channel.ScopeBuffer
 			saved.Mute = channel.Mute
 			*channel = saved
 		}

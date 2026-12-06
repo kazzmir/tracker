@@ -10,7 +10,6 @@ type Channel struct {
 	player                   *Player
 	Channel                  int
 	AudioBuffer, ScopeBuffer *common.AudioBuffer
-	buffer                   []float32
 	Mute                     bool
 
 	note                                            Note
