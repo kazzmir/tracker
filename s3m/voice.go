@@ -10,7 +10,6 @@ import (
 type channel struct {
 	player                                               *Player
 	buffer, scope                                        *common.AudioBuffer
-	readBuffer                                           []float32
 	mute                                                 atomic.Bool
 	channelState
 }

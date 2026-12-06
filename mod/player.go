@@ -56,8 +56,6 @@ type Channel struct {
 
     Mute bool
 
-    buffer []float32
-
     CurrentSample *Sample
     CurrentFrequency int
 
@@ -84,22 +82,15 @@ func (channel *Channel) Read(data []byte) (int, error) {
         return len(data), nil
     }
 
-    samples := min(len(data) / 8, len(channel.buffer))
-    part := channel.buffer[:samples]
-    floatSamples := channel.AudioBuffer.Read(part)
-
     left, right := channel.stereoGains()
-    for i, sample := range part[:floatSamples] {
-        binary.LittleEndian.PutUint32(data[i*8:], math.Float32bits(sample * left))
-        binary.LittleEndian.PutUint32(data[i*8+4:], math.Float32bits(sample * right))
-    }
+    count := channel.AudioBuffer.ReadPannedPCM(data, left, right)
 
     // In a browser the audio device needs something even on underrun.
-    if floatSamples == 0 && runtime.GOOS == "js" && len(data) >= 8 {
+    if count == 0 && runtime.GOOS == "js" && len(data) >= 8 {
         clear(data[:8])
         return 8, nil
     }
-    return floatSamples * 8, nil
+    return count, nil
 }
 
 func (channel *Channel) stereoGains() (left, right float32) {
@@ -550,7 +541,6 @@ func MakeChannelVoice(channelNumber int, player *Player) *Channel {
         AudioBuffer: common.MakeAudioBuffer(player.SampleRate),
         ScopeBuffer: common.MakeAudioBuffer(player.SampleRate / 10),
         Volume: 1.0,
-        buffer: make([]float32, player.SampleRate),
         // currentRow: -1,
     }
 

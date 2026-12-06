@@ -30,7 +30,6 @@ func MakePlayer(module *Module, rate int, options ...common.PlayerOption) *Playe
 		track.player = player
 		track.buffer = common.MakeAudioBuffer(player.rate * 2)
 		track.scope = common.MakeAudioBuffer(player.rate / 5)
-		track.readBuffer = make([]float32, player.rate*2)
 		track.volume = 64
 		track.channelVolume = min(64, int(module.channelVolume[index]))
 		pan := module.pan[index] & 127
@@ -323,26 +322,17 @@ func (player *Player) seek(order int) {
 }
 
 func (track *channel) Read(dst []byte) (int, error) {
-	count := min(len(track.readBuffer), len(dst)/8*2)
-	part := track.readBuffer[:count]
-	read := track.buffer.Read(part)
-	if track.mute.Load() {
-		clear(part[:read])
-	}
-	for index, value := range part[:read] {
-		binary.LittleEndian.PutUint32(dst[index*4:], math.Float32bits(value))
-	}
+	read := track.buffer.ReadStereoPCM(dst, track.mute.Load())
 	if read == 0 && runtime.GOOS == "js" && len(dst) >= 8 {
 		clear(dst[:8])
 		return 8, nil
 	}
-	return read * 4, nil
+	return read, nil
 }
 
 type channel struct {
 	player                                                        *Player
 	buffer, scope                                                 *common.AudioBuffer
-	readBuffer                                                    []float32
 	mute                                                          atomic.Bool
 	channelState
 }

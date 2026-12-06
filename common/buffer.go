@@ -1,6 +1,8 @@
 package common
 
 import (
+    "encoding/binary"
+    "math"
     "sync"
 )
 
@@ -35,41 +37,63 @@ func (buffer *AudioBuffer) Read(data []float32) int {
     buffer.lock.Lock()
     defer buffer.lock.Unlock()
 
-    total := 0
+    first, second := buffer.consume(len(data))
+    return copy(data, first) + copy(data[len(first):], second)
+}
 
-    if buffer.count == 0 {
-        return total
+// consume returns the contiguous spans of the ring that make up a read.
+// The caller must hold the lock until it has finished using both spans.
+func (buffer *AudioBuffer) consume(limit int) ([]float32, []float32) {
+    count := min(limit, buffer.count)
+    if count == 0 {
+        return nil, nil
     }
+    start := buffer.start
+    first := min(count, len(buffer.Buffer)-start)
+    buffer.start = (start + count) % len(buffer.Buffer)
+    buffer.count -= count
+    return buffer.Buffer[start:start+first], buffer.Buffer[:count-first]
+}
 
-    // using copy() is much faster than a for loop, so we copy ranges of bytes out of the
-    // ring buffer
-    index := 0
-    for buffer.count > 0 && index < len(data) {
-        limit := buffer.count
-        if buffer.start + buffer.count > len(buffer.Buffer) {
-            limit = len(buffer.Buffer) - buffer.start
+// ReadStereoPCM writes interleaved stereo samples as little-endian float32
+// frames, returning bytes written. Muting consumes samples but writes silence.
+func (buffer *AudioBuffer) ReadStereoPCM(dst []byte, muted bool) int {
+    buffer.lock.Lock()
+    defer buffer.lock.Unlock()
+
+    frames := min(len(dst)/8, buffer.count/2)
+    first, second := buffer.consume(2*frames)
+    size := 8 * frames
+    if muted {
+        clear(dst[:size])
+        return size
+    }
+    offset := 0
+    for _, span := range [2][]float32{first, second} {
+        for _, sample := range span {
+            binary.LittleEndian.PutUint32(dst[offset:], math.Float32bits(sample))
+            offset += 4
         }
-        limit = min(limit, len(data[index:]))
-        copy(data[index:], buffer.Buffer[buffer.start:buffer.start + limit])
-        buffer.start = (buffer.start + limit) % len(buffer.Buffer)
-        index += limit
-        buffer.count -= limit
-        total += limit
     }
+    return size
+}
 
-    /*
-    for i := range len(data) {
-        if buffer.count == 0 {
-            break
+// ReadPannedPCM writes mono samples as little-endian stereo float32 frames,
+// applying a gain to each side. It returns the number of bytes written.
+func (buffer *AudioBuffer) ReadPannedPCM(dst []byte, left, right float32) int {
+    buffer.lock.Lock()
+    defer buffer.lock.Unlock()
+
+    first, second := buffer.consume(len(dst)/8)
+    offset := 0
+    for _, span := range [2][]float32{first, second} {
+        for _, sample := range span {
+            binary.LittleEndian.PutUint32(dst[offset:], math.Float32bits(sample*left))
+            binary.LittleEndian.PutUint32(dst[offset+4:], math.Float32bits(sample*right))
+            offset += 8
         }
-        data[i] = buffer.Buffer[buffer.start]
-        buffer.start = (buffer.start + 1) % len(buffer.Buffer)
-        buffer.count -= 1
-        total += 1
     }
-    */
-
-    return total
+    return offset
 }
 
 // copy data from the start of the buffer without removing it. returns the number of samples copied

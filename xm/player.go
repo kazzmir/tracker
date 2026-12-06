@@ -32,7 +32,7 @@ func MakePlayer(file *XMFile, sampleRate int, options ...common.PlayerOption) *P
 		p.Speed = 6
 	}
 	for i := range file.Channels {
-		p.Channels = append(p.Channels, &Channel{player: p, Channel: i, AudioBuffer: common.MakeAudioBuffer(sampleRate * 2), ScopeBuffer: common.MakeAudioBuffer(max(2, sampleRate/5)), buffer: make([]float32, sampleRate), pan: 128, fade: 65536})
+		p.Channels = append(p.Channels, &Channel{player: p, Channel: i, AudioBuffer: common.MakeAudioBuffer(sampleRate * 2), ScopeBuffer: common.MakeAudioBuffer(max(2, sampleRate/5)), pan: 128, fade: 65536})
 	}
 	return p
 }
@@ -202,21 +202,19 @@ func (p *Player) inPatternLoop() bool {
 	return false
 }
 
-func (c *Channel) Read(dst []byte) (int, error) {
-	if c.Mute {
+func (channel *Channel) Read(dst []byte) (int, error) {
+	if channel.Mute {
 		clear(dst)
-		c.AudioBuffer.Clear()
+		channel.AudioBuffer.Clear()
 		return len(dst), nil
 	}
-	n := c.AudioBuffer.Read(c.buffer[:min(len(c.buffer), len(dst)/8*2)])
-	for i, s := range c.buffer[:n] {
-		binary.LittleEndian.PutUint32(dst[4*i:], math.Float32bits(s))
-	}
-	if n == 0 && runtime.GOOS == "js" && len(dst) >= 8 {
+	frames := min(len(dst)/8, channel.player.SampleRate/2)
+	count := channel.AudioBuffer.ReadStereoPCM(dst[:frames*8], false)
+	if count == 0 && runtime.GOOS == "js" && len(dst) >= 8 {
 		clear(dst[:8])
 		return 8, nil
 	}
-	return n * 4, nil
+	return count, nil
 }
 
 func (p *Player) GetChannelReaders() []io.Reader {
