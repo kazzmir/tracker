@@ -278,7 +278,6 @@ func makeChannelView(player UIPlayer, face *text.Face) (UIHooks, *widget.Contain
             widget.ScrollContainerOpts.StretchContentWidth(),
             widget.ScrollContainerOpts.Image(&widget.ScrollContainerImage{
                 Idle: ui_image.NewNineSliceColor(color.NRGBA{R: 32, G: 32, B: 32, A: 255}),
-                Mask: ui_image.NewNineSliceColor(color.NRGBA{R: 255, G: 255, B: 255, A: 255}),
             }),
         )
     }
@@ -411,6 +410,7 @@ func makeChannelView(player UIPlayer, face *text.Face) (UIHooks, *widget.Contain
 
 // data is an array of float32 sample values representing the audio waveform, in stereo
 func renderScope(img *ebiten.Image, data []float32, stereo bool) {
+    img.Fill(color.Black)
     if len(data) == 0 {
         return
     }
@@ -420,7 +420,6 @@ func renderScope(img *ebiten.Image, data []float32, stereo bool) {
         positionIncrement = 2
     }
 
-    img.Fill(color.Black)
     x := 0
 
     position := 0
@@ -871,10 +870,15 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
         }
 
         scopeData := make([]float32, scopeSize * 2)
+        lastSamples := make([][]float32, len(scopes))
         updateScopes = func() {
-            for n := range player.GetChannelCount() {
-                data := player.GetChannelData(n, scopeData)
-                renderScope(scopes[n], scopeData[0:data], player.IsStereo())
+            for n, scope := range scopes {
+                samples := scopeData[:player.GetChannelData(n, scopeData)]
+                if slices.Equal(samples, lastSamples[n]) {
+                    continue
+                }
+                lastSamples[n] = append(lastSamples[n][:0], samples...)
+                renderScope(scope, samples, player.IsStereo())
             }
         }
     }
@@ -952,7 +956,17 @@ func makeUI(player UIPlayer, system SystemInterface) (*ebitenui.UI, UIHooks) {
                 spectrum.update(nil, 0, elapsed)
             }
         }
-        drawSpectrum = func() { spectrum.draw(image) }
+        // Multiple frames may render between spectrum updates. Reuse the image
+        // until the displayed levels change (including when the bars decay).
+        var lastLevels [spectrumBars]float64
+        drawn := false
+        drawSpectrum = func() {
+            if !drawn || lastLevels != spectrum.levels {
+                spectrum.draw(image)
+                lastLevels = spectrum.levels
+                drawn = true
+            }
+        }
     }
     rootContainer.AddChild(oscilloscopes)
 

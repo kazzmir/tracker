@@ -1,6 +1,7 @@
 package image
 
 import (
+	"image"
 	"testing"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -41,4 +42,19 @@ func TestMaskedRenderBuffer_Draw(t *testing.T) {
 
 	is.True(draw)
 	is.True(drawMask)
+}
+
+func TestMaskedRenderBuffer_DrawSubimage(t *testing.T) {
+	screen := ebiten.NewImage(100, 100)
+	defer screen.Deallocate()
+	bounds := image.Rect(30, 40, 50, 60)
+	clip := screen.SubImage(bounds).(*ebiten.Image)
+	b := NewMaskedRenderBuffer()
+	checkBounds := func(buffer *ebiten.Image) {
+		t.Helper()
+		if buffer.Bounds() != bounds {
+			t.Fatalf("buffer bounds = %v, want %v", buffer.Bounds(), bounds)
+		}
+	}
+	b.Draw(clip, checkBounds, checkBounds)
 }

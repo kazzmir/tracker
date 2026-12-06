@@ -13,8 +13,8 @@ type BufferedImage struct {
 
 // MaskedRenderBuffer is a helper to draw images using a mask.
 type MaskedRenderBuffer struct {
-	renderBuf *BufferedImage
-	maskedBuf *BufferedImage
+	renderBuf *ebiten.Image
+	maskedBuf *ebiten.Image
 }
 
 // DrawFunc is a function that draws something into buf.
@@ -37,31 +37,34 @@ func (b *BufferedImage) Image() *ebiten.Image {
 
 // NewMaskedRenderBuffer returns a new MaskedRenderBuffer.
 func NewMaskedRenderBuffer() *MaskedRenderBuffer {
-	return &MaskedRenderBuffer{
-		renderBuf: &BufferedImage{},
-		maskedBuf: &BufferedImage{},
-	}
+	return &MaskedRenderBuffer{}
 }
 
 // Draw calls d to draw onto screen, using the mask drawn by dm. The buffer images passed
-// to d and dm are of the same size as screen.
+// to d and dm use the same bounds as screen, including its coordinate origin.
 func (m *MaskedRenderBuffer) Draw(screen *ebiten.Image, d DrawFunc, dm DrawFunc) {
-	w, h := screen.Size()
+	bounds := screen.Bounds()
+	if bounds.Empty() {
+		return
+	}
+	if m.renderBuf == nil || m.renderBuf.Bounds() != bounds {
+		if m.renderBuf != nil {
+			m.renderBuf.Deallocate()
+			m.maskedBuf.Deallocate()
+		}
+		m.renderBuf = ebiten.NewImageWithOptions(bounds, nil)
+		m.maskedBuf = ebiten.NewImageWithOptions(bounds, nil)
+	}
+	m.renderBuf.Clear()
+	m.maskedBuf.Clear()
 
-	m.renderBuf.Width, m.renderBuf.Height = w, h
-	renderBuf := m.renderBuf.Image()
-	renderBuf.Clear()
+	d(m.renderBuf)
+	dm(m.maskedBuf)
 
-	m.maskedBuf.Width, m.maskedBuf.Height = w, h
-	maskedBuf := m.maskedBuf.Image()
-	maskedBuf.Clear()
-
-	d(renderBuf)
-	dm(maskedBuf)
-
-	maskedBuf.DrawImage(renderBuf, &ebiten.DrawImageOptions{
-		CompositeMode: ebiten.CompositeModeSourceIn,
-	})
-
-	screen.DrawImage(maskedBuf, nil)
+	var opts ebiten.DrawImageOptions
+	opts.GeoM.Translate(float64(bounds.Min.X), float64(bounds.Min.Y))
+	opts.CompositeMode = ebiten.CompositeModeSourceIn
+	m.maskedBuf.DrawImage(m.renderBuf, &opts)
+	opts.CompositeMode = ebiten.CompositeModeSourceOver
+	screen.DrawImage(m.maskedBuf, &opts)
 }

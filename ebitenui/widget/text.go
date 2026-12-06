@@ -502,13 +502,14 @@ func (t *Text) draw(screen *ebiten.Image) {
 		p = p.Add(image.Point{0, int(float64(r.Dy())-t.measurements.boundingBoxHeight) - t.computedParams.Padding.Bottom})
 	}
 
-	// Draw text
+	// The target can be a clipped subimage with a nonzero origin.
+	bounds := screen.Bounds()
 	for linesIdx := range t.measurements.processedLines {
 		ly := float64(p.Y) + t.measurements.lineHeight*float64(linesIdx)
-		if ly > float64(screen.Bounds().Max.Y) {
+		if ly > float64(bounds.Max.Y) {
 			return
 		}
-		if ly < -t.measurements.lineHeight {
+		if ly < float64(bounds.Min.Y)-t.measurements.lineHeight {
 			continue
 		}
 		if t.widget.parent != nil {

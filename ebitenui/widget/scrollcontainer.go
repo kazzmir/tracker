@@ -31,7 +31,9 @@ type ScrollContainerOpt func(s *ScrollContainer)
 type ScrollContainerImage struct {
 	Idle     *image.NineSlice
 	Disabled *image.NineSlice
-	Mask     *image.NineSlice
+	// Mask optionally composites content through a custom shape. With no mask,
+	// content is drawn directly into the rectangular viewport.
+	Mask *image.NineSlice
 }
 
 type ScrollContainerOptions struct {
@@ -69,10 +71,6 @@ func (s *ScrollContainer) Validate() {
 	if s.image.Idle == nil {
 		panic("ScrollContainer: Image.Idle is required.")
 	}
-	if s.image.Mask == nil {
-		panic("ScrollContainer: Image.Mask is required.")
-	}
-
 	s.content.GetWidget().parent = s.widget
 	s.content.GetWidget().self = s.content
 	s.content.GetWidget().ContextMenuEvent.AddHandler(func(args interface{}) {
@@ -275,13 +273,18 @@ func (s *ScrollContainer) renderContent(screen *ebiten.Image) {
 		return
 	}
 
+	vrect := s.ViewRect()
+	clip := vrect.Intersect(screen.Bounds())
+	if clip.Empty() {
+		return
+	}
+
 	if l, ok := s.content.(Locateable); ok {
 		cw, ch := 50, 50
 		if p, ok := s.content.(PreferredSizer); ok {
 			cw, ch = p.PreferredSize()
 		}
 
-		vrect := s.ViewRect()
 		if s.stretchContentWidth && cw < vrect.Dx() {
 			cw = vrect.Dx()
 		}
@@ -301,7 +304,13 @@ func (s *ScrollContainer) renderContent(screen *ebiten.Image) {
 		}
 	}
 
-	s.renderBuf.Draw(screen,
+	target := screen.SubImage(clip).(*ebiten.Image)
+	if s.image.Mask == nil {
+		r.Render(target)
+		return
+	}
+
+	s.renderBuf.Draw(target,
 		func(buf *ebiten.Image) {
 			r.Render(buf)
 		},
