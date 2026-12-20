@@ -74,6 +74,46 @@ func TestTUIShowsRowDurationBesideBPM(t *testing.T) {
 	}
 }
 
+func TestTUISpaceTogglesCenteredPauseDialog(t *testing.T) {
+	model := testTUI()
+	model.player.Update(1.0 / 60)
+	before := model.View().Content
+	model.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	if !model.paused {
+		t.Fatal("Space did not pause")
+	}
+	lines := strings.Split(ansi.Strip(model.View().Content), "\n")
+	left, top := (model.width-18)/2, (model.height-5)/2
+	for _, line := range []struct {
+		row  int
+		text string
+	}{
+		{top, "┌────────────────┐"},
+		{top + 2, "│     Paused     │"},
+		{top + 4, "└────────────────┘"},
+	} {
+		if got := ansi.Cut(lines[line.row], left, left+18); got != line.text {
+			t.Errorf("row %d: got %q at center, want %q", line.row, got, line.text)
+		}
+	}
+	if lines[0] != strings.Split(ansi.Strip(before), "\n")[0] {
+		t.Error("pause dialog should leave the song header visible")
+	}
+	model.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	if model.paused || model.View().Content != before {
+		t.Fatal("Space did not resume and restore the unblocked view")
+	}
+}
+
+func TestTUIPauseOverlayKeepsBackgroundAligned(t *testing.T) {
+	// The wide glyph straddles the right edge of the dialog.
+	background := " abcdefghijklmnopqrs界OK"
+	lines := tuiPauseOverlay([]string{background, background, background}, 25, 3)
+	if got := ansi.Strip(lines[1]); got != " ab│     Paused     │ OK" {
+		t.Fatalf("overlay changed the surrounding columns: %q", got)
+	}
+}
+
 func TestTUIPlaybackKeys(t *testing.T) {
 	model := testTUI()
 	press := func(code rune) { model.Update(tea.KeyPressMsg{Code: code}) }

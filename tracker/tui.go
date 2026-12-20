@@ -28,6 +28,7 @@ var (
 	tuiInstrumentStyle = ansi.NewStyle(ansi.AttrYellowForegroundColor)
 	tuiRowIDStyle      = ansi.NewStyle(ansi.AttrBrightYellowForegroundColor)
 	tuiActiveRowStyle  = ansi.NewStyle(ansi.AttrReverse)
+	tuiPausedStyle     = ansi.NewStyle(ansi.AttrBold, ansi.AttrBrightCyanForegroundColor)
 )
 
 type tuiTick time.Time
@@ -44,6 +45,7 @@ type trackerTUI struct {
 	pcm        *tuiPCM
 	spectrum   *spectrum
 	volume     int
+	paused     bool
 	lastTick   time.Time
 	err        error
 	playbackMu sync.Mutex // Guards synthesis and the playback snapshot read by View.
@@ -136,7 +138,21 @@ func (model *trackerTUI) openAudio() {
 	model.output = model.audio.NewPlayer(model.pcm)
 	model.output.SetBufferSize((model.rate / 20) * stereoFrameBytes) // 50 ms, frame aligned.
 	model.output.SetVolume(float64(model.volume) / 100)
-	model.output.Play()
+	if !model.paused {
+		model.output.Play()
+	}
+}
+
+func (model *trackerTUI) togglePause() {
+	model.paused = !model.paused
+	if model.output != nil {
+		if model.paused {
+			// Pause alone still permits Oto to read ahead and advance playback.
+			model.output.PauseAndStopReading()
+		} else {
+			model.output.Play()
+		}
+	}
 }
 
 func (model *trackerTUI) closeAudio() {
@@ -161,7 +177,9 @@ func (model *trackerTUI) refreshSpectrum(now time.Time) error {
 		elapsed = tuiFrame
 	}
 	model.lastTick = now
-	model.spectrum.update(model.pcm, float64(model.volume)/100, elapsed.Seconds())
+	if !model.paused {
+		model.spectrum.update(model.pcm, float64(model.volume)/100, elapsed.Seconds())
+	}
 	return nil
 }
 
@@ -179,6 +197,10 @@ func (model *trackerTUI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return model, nextTUITick()
 	case tea.KeyPressMsg:
+		if msg.Code == tea.KeySpace && msg.Mod == 0 {
+			model.togglePause()
+			return model, nil
+		}
 		switch msg.String() {
 		case "q", "esc", "ctrl+c":
 			return model, tea.Quit
@@ -413,6 +435,46 @@ func joinTUIPanels(pattern, box []string, patternWidth int) []string {
 	return lines
 }
 
+func tuiPauseOverlay(lines []string, width, height int) []string {
+	const label = "Paused"
+	boxWidth := min(width, 18)
+	var box []string
+	if height >= 3 && boxWidth >= 2 {
+		inner := boxWidth - 2
+		text := ansi.Truncate(label, inner, "")
+		padding := inner - ansi.StringWidth(text)
+		middle := "│" + strings.Repeat(" ", padding/2) + text + strings.Repeat(" ", padding-padding/2) + "│"
+		box = []string{"┌" + strings.Repeat("─", inner) + "┐", middle, "└" + strings.Repeat("─", inner) + "┘"}
+		if height >= 5 {
+			blank := "│" + strings.Repeat(" ", inner) + "│"
+			box = []string{box[0], blank, middle, blank, box[2]}
+		}
+	} else {
+		text := ansi.Truncate(label, boxWidth, "")
+		boxWidth = ansi.StringWidth(text)
+		box = []string{text}
+	}
+	left, top := (width-boxWidth)/2, (height-len(box))/2
+	right := left + boxWidth
+	for top+len(box) > len(lines) {
+		lines = append(lines, "")
+	}
+	for row, dialog := range box {
+		background := lines[top+row]
+		before := ansi.Truncate(background, left, "")
+		after := ansi.TruncateLeft(background, right, "")
+		remaining := max(0, ansi.StringWidth(background)-right)
+		if ansi.StringWidth(after) > remaining {
+			// Don't draw half of a wide character across the dialog's right edge.
+			_, cells := ansi.FirstGraphemeCluster(ansi.Strip(after), ansi.GraphemeWidth)
+			after = ansi.TruncateLeft(after, cells, "")
+		}
+		lines[top+row] = before + strings.Repeat(" ", left-ansi.StringWidth(before)) + tuiPausedStyle.Styled(dialog) +
+			strings.Repeat(" ", max(0, remaining-ansi.StringWidth(after))) + after
+	}
+	return lines
+}
+
 func (model *trackerTUI) View() tea.View {
 	name := tuiLabel(model.player.GetName())
 	if name == "" {
@@ -443,7 +505,7 @@ func (model *trackerTUI) View() tea.View {
 		ms := 2500 * float64(speed) / float64(bpm)
 		rowTime = fmt.Sprintf("%g", math.Round(ms*10)/10)
 	}
-	controls := "-/= Volume  ←/→ Order  r Restart  q Quit  Tab Notes/Inst"
+	controls := "-/= Vol  ←/→ Order  Space Pause  r Restart  q Quit  Tab Notes/Inst"
 	if model.player.GetChannelCount() > layout.count {
 		controls += "  [/] Channels"
 	}
@@ -464,6 +526,9 @@ func (model *trackerTUI) View() tea.View {
 	lines = lines[:min(len(lines), model.height)]
 	for index, line := range lines {
 		lines[index] = ansi.Truncate(line, model.width, "")
+	}
+	if model.paused {
+		lines = tuiPauseOverlay(lines, model.width, model.height)
 	}
 	view := tea.NewView(strings.Join(lines, "\n"))
 	view.AltScreen = true
