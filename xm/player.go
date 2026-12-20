@@ -227,6 +227,28 @@ func (p *Player) GetChannelReaders() []io.Reader {
 func (p *Player) GetSpeed() int   { return p.Speed }
 func (p *Player) GetBPM() int     { return p.BPM }
 func (p *Player) GetName() string { return p.XMFile.Name }
+
+// GetPlayingInstrumentName reports the instrument in the channel's current voice.
+func (p *Player) GetPlayingInstrumentName(index int) string {
+	if index < 0 || index >= len(p.Channels) {
+		return ""
+	}
+	channel := p.Channels[index]
+	sample := channel.sample
+	if channel.Mute || sample == nil || len(sample.Data) == 0 || channel.fade == 0 || (channel.released && channel.volume == 0) {
+		return ""
+	}
+	start, end := int(sample.LoopStart), len(sample.Data)
+	pingPong := sample.Type&3 == 2 && start >= 0 && min(end, start+int(sample.LoopLength))-start >= 2
+	if !pingPong && channel.position >= float64(end) {
+		return ""
+	}
+	if channel.voice != nil && channel.voice.Name != "" {
+		return channel.voice.Name
+	}
+	return sample.Name
+}
+
 func (p *Player) GetInstrument(i int) *Instrument {
 	if i < 0 || i >= len(p.XMFile.Instruments) {
 		return nil

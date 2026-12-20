@@ -722,6 +722,18 @@ func (player *Player) GetCurrentOrder() int {
     return player.CurrentOrder
 }
 
+// GetPlayingInstrumentName reports the sample in the channel's current voice.
+func (player *Player) GetPlayingInstrumentName(index int) string {
+    if index < 0 || index >= len(player.Channels) {
+        return ""
+    }
+    channel := player.Channels[index]
+    if sample := channel.CurrentSample; sample != nil && !channel.Mute && channel.CurrentFrequency > 0 && channel.startPosition < float64(len(sample.Data)) {
+        return sample.Name
+    }
+    return ""
+}
+
 func (player *Player) IsStereo() bool {
     return false
 }

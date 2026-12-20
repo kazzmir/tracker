@@ -14,6 +14,24 @@ https://kazzmir.itch.io/tracker
  $ go run ./tracker somefile.s3m
 ```
 
+To play in the terminal without opening a graphical window:
+
+```
+ $ go run ./tracker -tui somefile.s3m
+```
+
+The terminal view shows song information, cyan frequency bars, and a scrolling
+pattern with hexadecimal row numbers and the current row highlighted. Press `-`
+or `=` to lower or raise the volume, `←` or `→` to move to the previous or next
+order, `Space` to pause or resume, `r` to restart the song, or `q` to quit.
+Each channel shows the note and
+its hexadecimal instrument or sample ID. Press `Tab` to toggle between notes
+only and notes with instrument IDs. The grid drops extra spacing before hiding
+channels, so more columns fit on screen. Use `[` and `]` to scroll across the rest.
+When there's room to the right of the grid, the **Instruments** box shows the
+instrument or sample currently playing on each channel. Use `↑` and `↓` to scroll
+the box if the list is taller than the screen.
+
 Or render the file to a wav output
 ```
  $ go run ./tracker -wav output.wav somefile.s3m

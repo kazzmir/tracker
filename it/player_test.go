@@ -13,6 +13,26 @@ import (
 	"time"
 )
 
+func TestPlayingInstrumentNames(t *testing.T) {
+	instrumentHeader := make([]byte, 554)
+	sampleHeader := make([]byte, 80)
+	copy(instrumentHeader[32:], "Piano\x00padding")
+	copy(sampleHeader[20:], "Wave\x00padding")
+	wave, err := readSample(nil, sampleHeader, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst := readInstrument(instrumentHeader, 0x200)
+	player := &Player{channels: []channel{{channelState: channelState{voice: voice{instrument: &inst, sample: &wave}}}}}
+	if name := player.GetPlayingInstrumentName(0); name != "Wave" {
+		t.Errorf("playing name = %q, want the sample name Wave", name)
+	}
+	wave.name = ""
+	if name := player.GetPlayingInstrumentName(0); name != "Piano" {
+		t.Errorf("playing name = %q, want the fallback instrument name Piano", name)
+	}
+}
+
 func TestRenderPatternBreak(test *testing.T) {
 	module := &Module{orders: []byte{0, 254, 1, 255}, speed: 2, tempo: 125, channels: 1, globalVolume: 128, mixVolume: 128, flags: 1}
 	module.channelVolume[0] = 64
