@@ -497,6 +497,7 @@ func main(){
     profile := flag.Bool("profile", false, "Enable profiling")
     wav := flag.String("wav", "", "Output wav file")
     cli := flag.Bool("cli", false, "Run in CLI mode without GUI")
+    tui := flag.Bool("tui", false, "Show live playback in a terminal UI")
     rate := flag.Int("rate", 48000, "Playback and WAV sample rate in Hz")
     verbosity := flag.Int("verbosity", 0, "Loader and playback diagnostics (0: quiet, 1: verbose)")
     flag.Parse()
@@ -506,6 +507,14 @@ func main(){
         return
     }
 
+    if *tui && (*cli || *wav != "") {
+        log.Println("-tui cannot be combined with -cli or -wav")
+        return
+    }
+    if *tui && flag.NArg() == 0 {
+        log.Println("Usage: tracker -tui <module file>")
+        return
+    }
     if len(flag.Args()) == 0 && *wav != "" {
         log.Println("Usage: tracker [-wav <output-path>] <path to mod file>")
         return
@@ -524,14 +533,8 @@ func main(){
     }
 
     var player TrackerPlayer = &common.DummyPlayer{}
-    quit, cancel := context.WithCancel(context.Background())
+    quit, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
     defer cancel()
-    signalChan := make(chan os.Signal, 2)
-    go func(){
-        <-signalChan
-        cancel()
-    }()
-    signal.Notify(signalChan, os.Interrupt)
 
     sampleRate := *rate
 
@@ -572,6 +575,10 @@ func main(){
         if err != nil {
             log.Printf("Error saving to wav: %v", err)
             return
+        }
+    } else if *tui {
+        if err := runTUI(player, sampleRate, quit); err != nil && quit.Err() == nil {
+            log.Printf("Error: %v", err)
         }
     } else if *cli {
         if len(flag.Args()) == 0 {

@@ -14,6 +14,16 @@ https://kazzmir.itch.io/tracker
  $ go run ./tracker somefile.s3m
 ```
 
+To play in the terminal without opening a graphical window:
+
+```
+ $ go run ./tracker -tui somefile.s3m
+```
+
+The terminal view shows song information, frequency bars, and the notes in the
+current row. Press `-` or `=` to lower or raise the volume, `←` or `→` to move
+to the previous or next order, `r` to restart the song, or `q` to quit.
+
 Or render the file to a wav output
 ```
  $ go run ./tracker -wav output.wav somefile.s3m
