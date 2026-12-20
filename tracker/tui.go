@@ -26,7 +26,7 @@ var (
 	tuiNoteStyle       = ansi.NewStyle(ansi.AttrGreenForegroundColor)
 	tuiAltNoteStyle    = ansi.NewStyle(ansi.AttrBrightCyanForegroundColor)
 	tuiInstrumentStyle = ansi.NewStyle(ansi.AttrYellowForegroundColor)
-	tuiRowIDStyle      = ansi.NewStyle(ansi.AttrYellowForegroundColor)
+	tuiRowIDStyle      = ansi.NewStyle(ansi.AttrBrightYellowForegroundColor)
 	tuiActiveRowStyle  = ansi.NewStyle(ansi.AttrReverse)
 )
 

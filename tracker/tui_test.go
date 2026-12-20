@@ -35,7 +35,7 @@ func TestTUIShowsPlaybackRowAndSpectrum(t *testing.T) {
 			t.Errorf("view missing %q:\n%s", want, view.Content)
 		}
 	}
-	for _, want := range []string{"\x1b[36m█", "\x1b[32mG-1", "\x1b[33m>000", "\x1b[33m 001", "\x1b[7m C-1"} {
+	for _, want := range []string{"\x1b[36m█", "\x1b[32mG-1", "\x1b[93m>000", "\x1b[93m 001", "\x1b[7m C-1"} {
 		if !strings.Contains(view.Content, want) {
 			t.Errorf("view missing styled text %q", want)
 		}
@@ -103,7 +103,7 @@ func TestTUIPatternScrollsWithPlayback(t *testing.T) {
 	if len(lines) != 7 || !strings.HasPrefix(ansi.Strip(lines[1]), " 03A") || !strings.HasPrefix(ansi.Strip(lines[6]), ">03F") {
 		t.Fatalf("viewport did not stop at the end of the pattern: %q", lines)
 	}
-	if !strings.Contains(model.View().Content, "Row: \x1b[33m3F") {
+	if !strings.Contains(model.View().Content, "Row: \x1b[93m3F") {
 		t.Fatal("playing row in the song info is not in yellow hex")
 	}
 	model.player.Update(.1)
