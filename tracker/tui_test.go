@@ -56,6 +56,24 @@ func TestTUIShowsPlaybackRowAndSpectrum(t *testing.T) {
 	}
 }
 
+func TestTUIShowsRowDurationBesideBPM(t *testing.T) {
+	model := testTUI()
+	player := model.player.(*s3m.Player)
+	for _, test := range []struct {
+		speed, bpm int
+		want       string
+	}{
+		{6, 125, "BPM: 125  120 ms/row"},
+		{6, 128, "BPM: 128  117.2 ms/row"},
+		{3, 125, "BPM: 125  60 ms/row"},
+	} {
+		player.Speed, player.BPM = test.speed, test.bpm
+		if !strings.Contains(model.View().Content, test.want) {
+			t.Errorf("view missing %q", test.want)
+		}
+	}
+}
+
 func TestTUIPlaybackKeys(t *testing.T) {
 	model := testTUI()
 	press := func(code rune) { model.Update(tea.KeyPressMsg{Code: code}) }

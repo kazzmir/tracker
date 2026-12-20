@@ -358,6 +358,12 @@ func (model *trackerTUI) View() tea.View {
 	if playingRow >= 0 {
 		row = fmt.Sprintf("%02X", playingRow)
 	}
+	rowTime := "--"
+	if speed > 0 && bpm > 0 {
+		// Tracker speed is ticks per row, and a tick lasts 2.5 / BPM seconds.
+		ms := 2500 * float64(speed) / float64(bpm)
+		rowTime = fmt.Sprintf("%g", math.Round(ms*10)/10)
+	}
 	controls := "-/= Volume  ←/→ Order  r Restart  q Quit  Tab Notes/Inst"
 	if model.player.GetChannelCount() > model.channelLayout().count {
 		controls += "  [/] Channels"
@@ -365,7 +371,7 @@ func (model *trackerTUI) View() tea.View {
 	lines := []string{
 		tuiTitleStyle.Styled("Song: " + name),
 		fmt.Sprintf("Order: %d/%d  Pattern: %d  Row: %s", order, model.player.GetSongLength(), pattern, tuiRowIDStyle.Styled(row)),
-		fmt.Sprintf("Speed: %d  BPM: %d  Volume: %d%%", speed, bpm, model.volume),
+		fmt.Sprintf("Speed: %d  BPM: %d  %s ms/row  Volume: %d%%", speed, bpm, rowTime, model.volume),
 		controls,
 	}
 	barHeight := 4
