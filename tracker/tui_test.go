@@ -30,9 +30,14 @@ func TestTUIShowsPlaybackRowAndSpectrum(t *testing.T) {
 	model.player.Update(1.0 / 60)
 	model.spectrum.levels[0] = 1
 	view := model.View()
-	for _, want := range []string{"Song: Demo Song", "Order: 0/2  Pattern: 0  Row: 00", "\x1b[7m>000 C-1 ...", " 001 ... G-1", "█"} {
-		if !strings.Contains(view.Content, want) {
+	for _, want := range []string{"Song: Demo Song", "Order: 0/2  Pattern: 0  Row: 00", ">000 C-1 ...", " 001 ... G-1"} {
+		if !strings.Contains(ansi.Strip(view.Content), want) {
 			t.Errorf("view missing %q:\n%s", want, view.Content)
+		}
+	}
+	for _, want := range []string{"\x1b[36m█", "\x1b[32m G-1", "\x1b[7m>000"} {
+		if !strings.Contains(view.Content, want) {
+			t.Errorf("view missing styled text %q", want)
 		}
 	}
 	if !view.AltScreen {
@@ -73,7 +78,7 @@ func TestTUIPlaybackKeys(t *testing.T) {
 		t.Fatalf("after right:\n%s", model.View().Content)
 	}
 	press(tea.KeyLeft)
-	if model.order != 0 || model.row != -1 || !strings.Contains(model.View().Content, " 000 C-1 ...") {
+	if model.order != 0 || model.row != -1 || !strings.Contains(ansi.Strip(model.View().Content), " 000 C-1 ...") {
 		t.Fatalf("after left:\n%s", model.View().Content)
 	}
 
@@ -90,13 +95,16 @@ func TestTUIPatternScrollsWithPlayback(t *testing.T) {
 	model := testTUI()
 	model.player.Update(2) // 120 ms per row: currently on row 16.
 	lines := model.patternLines(7, model.row, model.patternRows)
-	if len(lines) != 7 || !strings.HasPrefix(lines[1], " 013") || !strings.HasPrefix(lines[4], "\x1b[7m>016") {
+	if len(lines) != 7 || !strings.HasPrefix(lines[1], " 00D") || !strings.HasPrefix(lines[4], "\x1b[7m>010") {
 		t.Fatalf("viewport did not follow the playing row: %q", lines)
 	}
 	model.player.Update(5.65)
 	lines = model.patternLines(7, model.row, model.patternRows)
-	if len(lines) != 7 || !strings.HasPrefix(lines[1], " 058") || !strings.HasPrefix(lines[6], "\x1b[7m>063") {
+	if len(lines) != 7 || !strings.HasPrefix(lines[1], " 03A") || !strings.HasPrefix(lines[6], "\x1b[7m>03F") {
 		t.Fatalf("viewport did not stop at the end of the pattern: %q", lines)
+	}
+	if !strings.Contains(model.View().Content, "Row: 3F") {
+		t.Fatal("playing row in the song info is not in hex")
 	}
 	model.player.Update(.1)
 	if !strings.Contains(model.View().Content, "\x1b[7m>000 E-1 ^^^") {
@@ -109,11 +117,11 @@ func TestTUIPatternScrollsChannelsInNarrowTerminal(t *testing.T) {
 	model.Update(tea.WindowSizeMsg{Width: 8, Height: 24})
 	model.Update(tea.KeyPressMsg{Code: ']'})
 	lines := model.patternLines(3, model.row, model.patternRows)
-	if lines[0] != " Row 02 " || lines[2] != " 001 G-1" {
+	if ansi.Strip(lines[0]) != " Row 02 " || ansi.Strip(lines[2]) != " 001 G-1" {
 		t.Fatalf("viewport did not scroll to channel 2: %q", lines)
 	}
 	model.Update(tea.WindowSizeMsg{Width: 12, Height: 24})
-	if header := model.patternLines(1, model.row, model.patternRows)[0]; header != " Row 01  02 " {
+	if header := model.patternLines(1, model.row, model.patternRows)[0]; ansi.Strip(header) != " Row 01  02 " {
 		t.Fatalf("viewport did not reset on widening: %q", header)
 	}
 }

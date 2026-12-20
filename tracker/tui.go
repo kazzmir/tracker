@@ -18,6 +18,14 @@ import (
 
 const tuiFrame = time.Second / 60
 
+var (
+	tuiTitleStyle     = ansi.NewStyle(ansi.AttrBold, ansi.AttrYellowForegroundColor)
+	tuiSpectrumStyle  = ansi.NewStyle(ansi.AttrCyanForegroundColor)
+	tuiColumnsStyle   = ansi.NewStyle(ansi.AttrBold, ansi.AttrBrightBlueForegroundColor)
+	tuiNoteStyle      = ansi.NewStyle(ansi.AttrGreenForegroundColor)
+	tuiActiveRowStyle = ansi.NewStyle(ansi.AttrReverse)
+)
+
 type tuiTick time.Time
 
 func nextTUITick() tea.Cmd {
@@ -208,7 +216,7 @@ func (model *trackerTUI) spectrumLines(height int) []string {
 		for bar := range bars {
 			line.WriteRune(glyphs[min(8, max(0, levels[bar]-row*8))])
 		}
-		lines = append(lines, line.String())
+		lines = append(lines, tuiSpectrumStyle.Styled(line.String()))
 	}
 	return lines
 }
@@ -234,7 +242,7 @@ func (model *trackerTUI) patternLines(height, playingRow int, rows [][]string) [
 	for channel := model.firstChannel; channel < lastChannel; channel++ {
 		fmt.Fprintf(&header, " %02d ", channel+1)
 	}
-	lines := []string{header.String()}
+	lines := []string{tuiColumnsStyle.Styled(header.String())}
 
 	// Keep the current row near the middle, without scrolling past either end.
 	visibleRows := min(height-1, len(rows))
@@ -245,13 +253,18 @@ func (model *trackerTUI) patternLines(height, playingRow int, rows [][]string) [
 		if row == playingRow {
 			marker = '>'
 		}
-		fmt.Fprintf(&line, "%c%03d", marker, row)
+		fmt.Fprintf(&line, "%c%03X", marker, row)
 		for channel := model.firstChannel; channel < lastChannel; channel++ {
-			fmt.Fprintf(&line, " %-3s", rows[row][channel])
+			note := rows[row][channel]
+			cell := fmt.Sprintf(" %-3s", note)
+			if row != playingRow && note != "..." {
+				cell = tuiNoteStyle.Styled(cell)
+			}
+			line.WriteString(cell)
 		}
 		text := line.String()
 		if row == playingRow {
-			text = ansi.NewStyle(ansi.AttrReverse).Styled(text)
+			text = tuiActiveRowStyle.Styled(text)
 		}
 		lines = append(lines, text)
 	}
@@ -275,18 +288,18 @@ func (model *trackerTUI) View() tea.View {
 	model.playbackMu.Unlock()
 	row := "--"
 	if playingRow >= 0 {
-		row = fmt.Sprintf("%02d", playingRow)
+		row = fmt.Sprintf("%02X", playingRow)
 	}
 	controls := "-/= Volume  ←/→ Order  r Restart  q Quit"
 	if model.player.GetChannelCount() > model.visibleChannels() {
 		controls += "  [/] Channels"
 	}
 	lines := []string{
-		"Song: " + name,
+		tuiTitleStyle.Styled("Song: " + name),
 		fmt.Sprintf("Order: %d/%d  Pattern: %d  Row: %s", order, model.player.GetSongLength(), pattern, row),
 		fmt.Sprintf("Speed: %d  BPM: %d  Volume: %d%%", speed, bpm, model.volume),
 		controls,
-		"Frequency (low → high)",
+		tuiSpectrumStyle.Styled("Frequency (low → high)"),
 	}
 	barHeight := 4
 	if model.height < 16 {
