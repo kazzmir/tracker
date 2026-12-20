@@ -26,6 +26,7 @@ var (
 	tuiNoteStyle       = ansi.NewStyle(ansi.AttrGreenForegroundColor)
 	tuiAltNoteStyle    = ansi.NewStyle(ansi.AttrBrightCyanForegroundColor)
 	tuiInstrumentStyle = ansi.NewStyle(ansi.AttrYellowForegroundColor)
+	tuiRowIDStyle      = ansi.NewStyle(ansi.AttrYellowForegroundColor)
 	tuiActiveRowStyle  = ansi.NewStyle(ansi.AttrReverse)
 )
 
@@ -307,7 +308,7 @@ func (model *trackerTUI) patternLines(height, playingRow int, rows [][]tuiNote) 
 		if row == playingRow {
 			marker = '>'
 		}
-		fmt.Fprintf(&line, "%c%03X", marker, row)
+		rowID := tuiRowIDStyle.Styled(fmt.Sprintf("%c%03X", marker, row))
 		for channel := model.firstChannel; channel < lastChannel; channel++ {
 			note := rows[row][channel]
 			line.WriteString(layout.gap)
@@ -333,7 +334,7 @@ func (model *trackerTUI) patternLines(height, playingRow int, rows [][]tuiNote) 
 		if row == playingRow {
 			text = tuiActiveRowStyle.Styled(text)
 		}
-		lines = append(lines, text)
+		lines = append(lines, rowID+text)
 	}
 	return lines
 }
@@ -363,7 +364,7 @@ func (model *trackerTUI) View() tea.View {
 	}
 	lines := []string{
 		tuiTitleStyle.Styled("Song: " + name),
-		fmt.Sprintf("Order: %d/%d  Pattern: %d  Row: %s", order, model.player.GetSongLength(), pattern, row),
+		fmt.Sprintf("Order: %d/%d  Pattern: %d  Row: %s", order, model.player.GetSongLength(), pattern, tuiRowIDStyle.Styled(row)),
 		fmt.Sprintf("Speed: %d  BPM: %d  Volume: %d%%", speed, bpm, model.volume),
 		controls,
 	}

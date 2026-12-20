@@ -35,7 +35,7 @@ func TestTUIShowsPlaybackRowAndSpectrum(t *testing.T) {
 			t.Errorf("view missing %q:\n%s", want, view.Content)
 		}
 	}
-	for _, want := range []string{"\x1b[36m█", "\x1b[32mG-1", "\x1b[7m>000"} {
+	for _, want := range []string{"\x1b[36m█", "\x1b[32mG-1", "\x1b[33m>000", "\x1b[33m 001", "\x1b[7m C-1"} {
 		if !strings.Contains(view.Content, want) {
 			t.Errorf("view missing styled text %q", want)
 		}
@@ -74,7 +74,7 @@ func TestTUIPlaybackKeys(t *testing.T) {
 
 	press(tea.KeyRight)
 	model.player.Update(1.0 / 60)
-	if model.order != 1 || !strings.Contains(model.View().Content, ">000 E-1 .. ^^^ ..") {
+	if model.order != 1 || !strings.Contains(ansi.Strip(model.View().Content), ">000 E-1 .. ^^^ ..") {
 		t.Fatalf("after right:\n%s", model.View().Content)
 	}
 	press(tea.KeyLeft)
@@ -86,7 +86,7 @@ func TestTUIPlaybackKeys(t *testing.T) {
 	oldPlayer := model.player
 	press('r')
 	model.player.Update(1.0 / 60)
-	if model.player == oldPlayer || model.order != 0 || model.volume != 100 || !strings.Contains(model.View().Content, ">000 C-1 2A ... ..") {
+	if model.player == oldPlayer || model.order != 0 || model.volume != 100 || !strings.Contains(ansi.Strip(model.View().Content), ">000 C-1 2A ... ..") {
 		t.Fatalf("after restart:\n%s", model.View().Content)
 	}
 }
@@ -95,19 +95,19 @@ func TestTUIPatternScrollsWithPlayback(t *testing.T) {
 	model := testTUI()
 	model.player.Update(2) // 120 ms per row: currently on row 16.
 	lines := model.patternLines(7, model.row, model.patternRows)
-	if len(lines) != 7 || !strings.HasPrefix(lines[1], " 00D") || !strings.HasPrefix(lines[4], "\x1b[7m>010") {
+	if len(lines) != 7 || !strings.HasPrefix(ansi.Strip(lines[1]), " 00D") || !strings.HasPrefix(ansi.Strip(lines[4]), ">010") {
 		t.Fatalf("viewport did not follow the playing row: %q", lines)
 	}
 	model.player.Update(5.65)
 	lines = model.patternLines(7, model.row, model.patternRows)
-	if len(lines) != 7 || !strings.HasPrefix(lines[1], " 03A") || !strings.HasPrefix(lines[6], "\x1b[7m>03F") {
+	if len(lines) != 7 || !strings.HasPrefix(ansi.Strip(lines[1]), " 03A") || !strings.HasPrefix(ansi.Strip(lines[6]), ">03F") {
 		t.Fatalf("viewport did not stop at the end of the pattern: %q", lines)
 	}
-	if !strings.Contains(model.View().Content, "Row: 3F") {
-		t.Fatal("playing row in the song info is not in hex")
+	if !strings.Contains(model.View().Content, "Row: \x1b[33m3F") {
+		t.Fatal("playing row in the song info is not in yellow hex")
 	}
 	model.player.Update(.1)
-	if !strings.Contains(model.View().Content, "\x1b[7m>000 E-1 .. ^^^ ..") {
+	if !strings.Contains(ansi.Strip(model.View().Content), ">000 E-1 .. ^^^ ..") {
 		t.Fatalf("viewport did not follow the new pattern:\n%s", model.View().Content)
 	}
 }
