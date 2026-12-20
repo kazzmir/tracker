@@ -31,6 +31,7 @@ func TestTrackerPanningMode(t *testing.T) {
 func TestMultiSampleInstrument(t *testing.T) {
 	// One instrument header, then two sample headers, then both samples' data.
 	data := make([]byte, 263+2*40)
+	copy(data[4:], "Piano")
 	binary.LittleEndian.PutUint16(data[27:], 2)
 	binary.LittleEndian.PutUint32(data[29:], 40)
 	data[33+48] = 1
@@ -45,8 +46,8 @@ func TestMultiSampleInstrument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if instrument.Keymap[48] != 1 || len(instrument.Samples) != 2 {
-		t.Fatal("incorrect keymap or sample count")
+	if instrument.Name != "Piano" || instrument.Keymap[48] != 1 || len(instrument.Samples) != 2 {
+		t.Fatal("incorrect instrument name, keymap or sample count")
 	}
 	a, b := instrument.Samples[0], instrument.Samples[1]
 	if len(a.Data) != 2 || a.Data[1] != .5 || len(b.Data) != 3 || b.Data[0] != .5 || b.Data[1] != .25 || b.Data[2] != 0 || b.LoopStart != 1 || b.LoopLength != 2 {

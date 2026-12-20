@@ -135,6 +135,7 @@ type Pattern struct {
 }
 
 type Instrument struct {
+    Name string
     Samples []Sample
     Keymap [96]byte
     VolumeEnvelope Envelope
@@ -611,6 +612,7 @@ func readInstrument(logger common.Diagnostics, reader_ io.Reader, instrumentHead
         return nil, fmt.Errorf("Error reading instrument name: %v", err)
     }
     name = bytes.TrimRight(name, "\x00")
+    instrument.Name = string(name)
     logger.Printf("Instrument Name: '%s'", name)
 
     _, err = instrumentReader.Discard(1)

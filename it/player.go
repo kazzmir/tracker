@@ -247,6 +247,31 @@ func (player *Player) GetChannelCount() int    { return len(player.channels) }
 func (player *Player) GetSpeed() int           { return player.speed }
 func (player *Player) GetBPM() int             { return player.tempo }
 func (player *Player) IsStereo() bool          { return true }
+
+// GetPlayingInstrumentName reports the foreground voice, or its most recent surviving tail.
+func (player *Player) GetPlayingInstrumentName(index int) string {
+	if index < 0 || index >= len(player.channels) || player.channels[index].mute.Load() {
+		return ""
+	}
+	track := &player.channels[index]
+	active := &track.voice
+	if active.sample == nil {
+		for tail := len(track.tails) - 1; tail >= 0; tail-- {
+			if track.tails[tail].sample != nil {
+				active = &track.tails[tail]
+				break
+			}
+		}
+	}
+	if active.sample == nil {
+		return ""
+	}
+	if active.instrument != nil && active.instrument.name != "" {
+		return active.instrument.name
+	}
+	return active.sample.name
+}
+
 func (player *Player) GetPatternRowCount() int { return len(player.pattern().rows) }
 
 func (player *Player) GetRowNoteInfo(ch, row int) (common.NoteInfo, bool) {

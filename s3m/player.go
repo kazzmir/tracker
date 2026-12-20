@@ -232,6 +232,19 @@ func (player *Player) GetSpeed() int        { return player.Speed }
 func (player *Player) GetBPM() int          { return player.BPM }
 func (player *Player) GetName() string      { return player.S3M.Name }
 func (player *Player) IsStereo() bool       { return true }
+
+// GetPlayingInstrumentName reports the instrument in the channel's current voice.
+func (player *Player) GetPlayingInstrumentName(index int) string {
+	if index < 0 || index >= len(player.channels) {
+		return ""
+	}
+	track := &player.channels[index]
+	if !track.mute.Load() && track.period > 0 && track.samplePlaying() {
+		return track.voice.Name
+	}
+	return ""
+}
+
 func (player *Player) GetInstrument(index int) *Instrument {
 	if index < 0 || index >= len(player.S3M.Instruments) {
 		return nil

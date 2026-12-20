@@ -29,6 +29,7 @@ type Module struct {
 }
 
 type sample struct {
+	name                                                 string
 	left, right                                          []float32
 	c5, volume, globalVolume, pan                        int
 	vibratoRate, vibratoDepth, vibratoSweep, vibratoWave int
@@ -40,6 +41,7 @@ type sampleLoop struct {
 }
 
 type instrument struct {
+	name                                      string
 	notes, samples                            [120]byte
 	nna, dct, dca, fadeout, globalVolume, pan int
 	volume, panning, pitch                    envelope
@@ -181,7 +183,8 @@ func section(data []byte, offset uint32, count int) ([]byte, error) {
 }
 
 func readInstrument(header []byte, compatible uint16) instrument {
-	var inst instrument
+	name, _, _ := bytes.Cut(header[32:58], []byte{0})
+	inst := instrument{name: strings.TrimSpace(string(name))}
 	for key := range inst.notes {
 		note := header[64+key*2]
 		if note >= 120 {
@@ -230,7 +233,8 @@ func readEnvelope(header []byte) envelope {
 
 func readSample(data, header []byte, budget *int) (sample, error) {
 	flags, convert := header[18], header[46]
-	decoded := sample{c5: max(1, int(le.Uint32(header[60:]))), volume: min(64, int(header[19])), globalVolume: min(64, int(header[17])), pan: int(header[47]),
+	name, _, _ := bytes.Cut(header[20:46], []byte{0})
+	decoded := sample{name: strings.TrimSpace(string(name)), c5: max(1, int(le.Uint32(header[60:]))), volume: min(64, int(header[19])), globalVolume: min(64, int(header[17])), pan: int(header[47]),
 		vibratoRate: int(header[76]), vibratoDepth: int(header[77] & 127), vibratoSweep: int(header[78]), vibratoWave: int(header[79] & 7)}
 	length := le.Uint32(header[48:])
 	if length == 0 || flags&1 == 0 {
