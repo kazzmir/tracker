@@ -25,8 +25,8 @@ pattern with hexadecimal row numbers and the current row highlighted. Press `-`
 or `=` to lower or raise the volume, `←` or `→` to move to the previous or next
 order, `r` to restart the song, or `q` to quit. Each channel shows the note and
 its hexadecimal instrument or sample ID. Press `Tab` to toggle between notes
-only and notes with instrument IDs. The grid fits as many columns as the terminal
-width allows; use `[` and `]` to scroll across the rest.
+only and notes with instrument IDs. The grid drops extra spacing before hiding
+channels, so more columns fit on screen. Use `[` and `]` to scroll across the rest.
 
 Or render the file to a wav output
 ```

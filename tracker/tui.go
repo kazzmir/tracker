@@ -20,11 +20,13 @@ import (
 const tuiFrame = time.Second / 60
 
 var (
-	tuiTitleStyle     = ansi.NewStyle(ansi.AttrBold, ansi.AttrYellowForegroundColor)
-	tuiSpectrumStyle  = ansi.NewStyle(ansi.AttrCyanForegroundColor)
-	tuiColumnsStyle   = ansi.NewStyle(ansi.AttrBold, ansi.AttrBrightBlueForegroundColor)
-	tuiNoteStyle      = ansi.NewStyle(ansi.AttrGreenForegroundColor)
-	tuiActiveRowStyle = ansi.NewStyle(ansi.AttrReverse)
+	tuiTitleStyle      = ansi.NewStyle(ansi.AttrBold, ansi.AttrYellowForegroundColor)
+	tuiSpectrumStyle   = ansi.NewStyle(ansi.AttrCyanForegroundColor)
+	tuiColumnsStyle    = ansi.NewStyle(ansi.AttrBold, ansi.AttrBrightBlueForegroundColor)
+	tuiNoteStyle       = ansi.NewStyle(ansi.AttrGreenForegroundColor)
+	tuiAltNoteStyle    = ansi.NewStyle(ansi.AttrBrightCyanForegroundColor)
+	tuiInstrumentStyle = ansi.NewStyle(ansi.AttrYellowForegroundColor)
+	tuiActiveRowStyle  = ansi.NewStyle(ansi.AttrReverse)
 )
 
 type tuiTick time.Time
@@ -240,24 +242,41 @@ func (model *trackerTUI) spectrumLines(height int) []string {
 
 const (
 	tuiRowWidth        = 4
-	tuiNoteWidth       = 4 // Space and three-character pitch.
-	tuiInstrumentWidth = 3 // Space and two hex digits.
+	tuiNoteWidth       = 3
+	tuiInstrumentWidth = 2
 )
 
-func (model *trackerTUI) channelWidth() int {
-	const fullWidth = tuiNoteWidth + tuiInstrumentWidth
-	if model.notesOnly || model.width < tuiRowWidth+fullWidth {
-		return tuiNoteWidth // Also keep the pitch visible in very narrow terminals.
-	}
-	return fullWidth
+type tuiChannelLayout struct {
+	count, width       int
+	gap, instrumentGap string
+	showInstruments    bool
 }
 
-func (model *trackerTUI) visibleChannels() int {
-	return max(0, (model.width-tuiRowWidth)/model.channelWidth())
+func (model *trackerTUI) channelLayout() tuiChannelLayout {
+	available := max(0, model.width-tuiRowWidth)
+	layout := tuiChannelLayout{width: tuiNoteWidth}
+	if !model.notesOnly && available >= tuiNoteWidth+tuiInstrumentWidth {
+		layout.width += tuiInstrumentWidth
+		layout.showInstruments = true
+	}
+	layout.count = min(model.player.GetChannelCount(), available/layout.width)
+	if layout.count == 0 {
+		return layout
+	}
+	// Pack whole columns first. Only add spacing if it won't hide a channel.
+	if available >= layout.count*(layout.width+1) {
+		layout.gap = " "
+		layout.width++
+	}
+	if layout.showInstruments && available >= layout.count*(layout.width+1) {
+		layout.instrumentGap = " "
+		layout.width++
+	}
+	return layout
 }
 
 func (model *trackerTUI) scrollChannels(delta int) {
-	limit := max(0, model.player.GetChannelCount()-model.visibleChannels())
+	limit := model.player.GetChannelCount() - model.channelLayout().count
 	model.firstChannel = min(limit, max(0, model.firstChannel+delta))
 }
 
@@ -265,12 +284,17 @@ func (model *trackerTUI) patternLines(height, playingRow int, rows [][]tuiNote) 
 	if height < 1 {
 		return nil
 	}
-	lastChannel := min(model.firstChannel+model.visibleChannels(), model.player.GetChannelCount())
-	width := model.channelWidth()
+	layout := model.channelLayout()
+	lastChannel := model.firstChannel + layout.count
 	var header strings.Builder
-	header.WriteString(" Row")
+	if layout.gap == "" {
+		header.WriteString("Row ")
+	} else {
+		header.WriteString(" Row")
+	}
+	headerPadding := strings.Repeat(" ", layout.width-len(layout.gap)-2)
 	for channel := model.firstChannel; channel < lastChannel; channel++ {
-		fmt.Fprintf(&header, " %02d%s", channel+1, strings.Repeat(" ", width-3))
+		fmt.Fprintf(&header, "%s%02d%s", layout.gap, channel+1, headerPadding)
 	}
 	lines := []string{tuiColumnsStyle.Styled(header.String())}
 
@@ -286,14 +310,23 @@ func (model *trackerTUI) patternLines(height, playingRow int, rows [][]tuiNote) 
 		fmt.Fprintf(&line, "%c%03X", marker, row)
 		for channel := model.firstChannel; channel < lastChannel; channel++ {
 			note := rows[row][channel]
-			pitch := fmt.Sprintf(" %-3.3s", note.name)
+			line.WriteString(layout.gap)
+			pitch := fmt.Sprintf("%-3.3s", note.name)
 			if row != playingRow && note.name != "..." {
-				pitch = tuiNoteStyle.Styled(pitch)
+				style := tuiNoteStyle
+				if layout.gap == "" && channel%2 != 0 {
+					style = tuiAltNoteStyle
+				}
+				pitch = style.Styled(pitch)
 			}
 			line.WriteString(pitch)
-			if width > tuiNoteWidth {
-				line.WriteByte(' ')
-				line.WriteString(note.instrument)
+			if layout.showInstruments {
+				line.WriteString(layout.instrumentGap)
+				instrument := note.instrument
+				if row != playingRow && instrument != ".." {
+					instrument = tuiInstrumentStyle.Styled(instrument)
+				}
+				line.WriteString(instrument)
 			}
 		}
 		text := line.String()
@@ -325,7 +358,7 @@ func (model *trackerTUI) View() tea.View {
 		row = fmt.Sprintf("%02X", playingRow)
 	}
 	controls := "-/= Volume  ←/→ Order  r Restart  q Quit  Tab Notes/Inst"
-	if model.player.GetChannelCount() > model.visibleChannels() {
+	if model.player.GetChannelCount() > model.channelLayout().count {
 		controls += "  [/] Channels"
 	}
 	lines := []string{

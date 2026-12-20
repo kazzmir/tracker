@@ -35,7 +35,7 @@ func TestTUIShowsPlaybackRowAndSpectrum(t *testing.T) {
 			t.Errorf("view missing %q:\n%s", want, view.Content)
 		}
 	}
-	for _, want := range []string{"\x1b[36m█", "\x1b[32m G-1", "\x1b[7m>000"} {
+	for _, want := range []string{"\x1b[36m█", "\x1b[32mG-1", "\x1b[7m>000"} {
 		if !strings.Contains(view.Content, want) {
 			t.Errorf("view missing styled text %q", want)
 		}
@@ -114,7 +114,7 @@ func TestTUIPatternScrollsWithPlayback(t *testing.T) {
 
 func TestTUITabTogglesInstrumentColumns(t *testing.T) {
 	model := testTUI()
-	model.Update(tea.WindowSizeMsg{Width: 15, Height: 24})
+	model.Update(tea.WindowSizeMsg{Width: 12, Height: 24})
 	line := func() string {
 		return ansi.Strip(model.patternLines(2, model.row, model.patternRows)[1])
 	}
@@ -134,20 +134,46 @@ func TestTUITabTogglesInstrumentColumns(t *testing.T) {
 
 func TestTUIPatternScrollsChannelsInNarrowTerminal(t *testing.T) {
 	model := testTUI()
-	// One cell fits at 17 columns; the second fits as soon as we reach 18.
-	model.Update(tea.WindowSizeMsg{Width: 17, Height: 24})
+	// One cell fits at 13 columns; the second fits as soon as we reach 14.
+	model.Update(tea.WindowSizeMsg{Width: 13, Height: 24})
 	model.Update(tea.KeyPressMsg{Code: ']'})
 	lines := model.patternLines(3, model.row, model.patternRows)
 	if ansi.Strip(lines[0]) != " Row 02    " || ansi.Strip(lines[2]) != " 001 G-1 .." {
 		t.Fatalf("viewport did not scroll to channel 2: %q", lines)
 	}
-	model.Update(tea.WindowSizeMsg{Width: 18, Height: 24})
+	model.Update(tea.WindowSizeMsg{Width: 14, Height: 24})
 	lines = model.patternLines(3, model.row, model.patternRows)
-	if ansi.Strip(lines[0]) != " Row 01     02    " || ansi.StringWidth(lines[1]) != 18 {
+	if ansi.Strip(lines[0]) != "Row 01   02   " || ansi.StringWidth(lines[1]) != 14 {
 		t.Fatalf("viewport did not fill the available width: %q", lines)
 	}
 	model.Update(tea.WindowSizeMsg{Width: 8, Height: 24})
 	if line := ansi.Strip(model.patternLines(2, model.row, model.patternRows)[1]); line != " 000 C-1" {
 		t.Fatalf("expected a note-only column when an instrument would not fit: %q", line)
+	}
+}
+
+func TestTUIUsesCompactColumnsWhenSpaceIsLimited(t *testing.T) {
+	channelMap := make(map[int]int)
+	for ch := range 32 {
+		channelMap[ch] = ch
+	}
+	file := &s3m.S3MFile{Orders: []byte{0}, ChannelMap: channelMap}
+	model := newTrackerTUI(s3m.MakePlayer(file, 48000), 48000)
+	for _, test := range []struct {
+		notesOnly bool
+		count     int
+		last      string
+	}{{false, 15, "15"}, {true, 25, "25"}} {
+		model.notesOnly = test.notesOnly
+		layout := model.channelLayout()
+		lines := model.patternLines(2, model.row, model.patternRows)
+		if layout.count != test.count || !strings.HasSuffix(strings.TrimSpace(ansi.Strip(lines[0])), test.last) {
+			t.Errorf("notes only %v: expected %d channels, got %q", test.notesOnly, test.count, lines[0])
+		}
+		for _, line := range lines {
+			if width := ansi.StringWidth(line); width != 79 {
+				t.Errorf("notes only %v: got line width %d, want 79", test.notesOnly, width)
+			}
+		}
 	}
 }
