@@ -24,12 +24,12 @@ func TestPlayingInstrumentNames(t *testing.T) {
 	}
 	inst := readInstrument(instrumentHeader, 0x200)
 	player := &Player{channels: []channel{{channelState: channelState{voice: voice{instrument: &inst, sample: &wave}}}}}
-	if name := player.GetPlayingInstrumentName(0); name != "Piano" {
-		t.Errorf("instrument name = %q, want Piano", name)
-	}
-	player.channels[0].voice.instrument = nil
 	if name := player.GetPlayingInstrumentName(0); name != "Wave" {
-		t.Errorf("sample name = %q, want Wave", name)
+		t.Errorf("playing name = %q, want the sample name Wave", name)
+	}
+	wave.name = ""
+	if name := player.GetPlayingInstrumentName(0); name != "Piano" {
+		t.Errorf("playing name = %q, want the fallback instrument name Piano", name)
 	}
 }
 

@@ -266,10 +266,15 @@ func (player *Player) GetPlayingInstrumentName(index int) string {
 	if active.sample == nil {
 		return ""
 	}
-	if active.instrument != nil && active.instrument.name != "" {
+	// An IT instrument can map different notes to different samples. The
+	// sample name identifies what's actually playing more precisely.
+	if active.sample.name != "" {
+		return active.sample.name
+	}
+	if active.instrument != nil {
 		return active.instrument.name
 	}
-	return active.sample.name
+	return ""
 }
 
 func (player *Player) GetPatternRowCount() int { return len(player.pattern().rows) }
