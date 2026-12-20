@@ -299,7 +299,6 @@ func (model *trackerTUI) View() tea.View {
 		fmt.Sprintf("Order: %d/%d  Pattern: %d  Row: %s", order, model.player.GetSongLength(), pattern, row),
 		fmt.Sprintf("Speed: %d  BPM: %d  Volume: %d%%", speed, bpm, model.volume),
 		controls,
-		tuiSpectrumStyle.Styled("Frequency (low → high)"),
 	}
 	barHeight := 4
 	if model.height < 16 {
