@@ -20,9 +20,10 @@ To play in the terminal without opening a graphical window:
  $ go run ./tracker -tui somefile.s3m
 ```
 
-The terminal view shows song information, frequency bars, and the notes in the
-current row. Press `-` or `=` to lower or raise the volume, `←` or `→` to move
-to the previous or next order, `r` to restart the song, or `q` to quit.
+The terminal view shows song information, frequency bars, and a scrolling pattern
+with the current row highlighted. Press `-` or `=` to lower or raise the volume,
+`←` or `→` to move to the previous or next order, `r` to restart the song, or `q`
+to quit. Use `[` and `]` to scroll across channels that don't fit on screen.
 
 Or render the file to a wav output
 ```

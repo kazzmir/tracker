@@ -35,7 +35,8 @@ type trackerTUI struct {
 
 	width, height       int
 	row, order, pattern int
-	notes               []string
+	patternRows         [][]string
+	firstChannel        int
 }
 
 func newTrackerTUI(player TrackerPlayer, rate int) *trackerTUI {
@@ -49,23 +50,42 @@ func newTrackerTUI(player TrackerPlayer, rate int) *trackerTUI {
 
 func (model *trackerTUI) bindPlayer(player TrackerPlayer) {
 	model.player = player
-	model.notes = make([]string, player.GetChannelCount())
 	model.clearPlaybackView()
 	player.SetOnChangeRow(func(row int) {
-		// Capture the row while the corresponding pattern is still current.
-		model.row, model.order, model.pattern = row, player.GetCurrentOrder(), player.GetPattern()
-		for channel := range model.notes {
-			model.notes[channel] = "..."
-			if note, ok := player.GetRowNoteInfo(channel, row); ok {
-				model.notes[channel] = note.GetName()
-			}
+		// Capture the pattern here: Update can advance to a new order before
+		// it starts playing that order's first row.
+		if pattern := player.GetPattern(); pattern != model.pattern {
+			model.capturePattern(pattern)
 		}
+		model.row, model.order = row, player.GetCurrentOrder()
 	})
 }
 
+func (model *trackerTUI) capturePattern(pattern int) {
+	model.pattern = pattern
+	model.patternRows = nil
+	if pattern < 0 {
+		return
+	}
+	player := model.player
+	model.patternRows = make([][]string, player.GetPatternRowCount())
+	for row := range model.patternRows {
+		notes := make([]string, player.GetChannelCount())
+		for channel := range notes {
+			notes[channel] = "..."
+			if note, ok := player.GetRowNoteInfo(channel, row); ok {
+				if name := note.GetName(); name != "" && name != "---" {
+					notes[channel] = name
+				}
+			}
+		}
+		model.patternRows[row] = notes
+	}
+}
+
 func (model *trackerTUI) clearPlaybackView() {
-	model.row, model.order, model.pattern = -1, model.player.GetCurrentOrder(), model.player.GetPattern()
-	clear(model.notes)
+	model.row, model.order = -1, model.player.GetCurrentOrder()
+	model.capturePattern(model.player.GetPattern())
 	clear(model.spectrum.levels[:])
 	model.lastTick = time.Time{}
 }
@@ -115,6 +135,7 @@ func (model *trackerTUI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		model.width, model.height = max(1, msg.Width), max(1, msg.Height)
+		model.scrollChannels(0)
 	case tuiTick:
 		if model.err = model.advance(time.Time(msg)); model.err != nil {
 			return model, tea.Quit
@@ -133,6 +154,10 @@ func (model *trackerTUI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			for _, channel := range model.channels {
 				channel.SetVolume(float64(model.volume) / 100)
 			}
+		case "[":
+			model.scrollChannels(-1)
+		case "]":
+			model.scrollChannels(1)
 		case "left", "right":
 			model.closeAudio()
 			if msg.String() == "left" {
@@ -176,6 +201,51 @@ func (model *trackerTUI) spectrumLines(height int) []string {
 	return lines
 }
 
+const tuiRowWidth, tuiNoteWidth = 4, 4
+
+func (model *trackerTUI) visibleChannels() int {
+	return max(0, (model.width-tuiRowWidth)/tuiNoteWidth)
+}
+
+func (model *trackerTUI) scrollChannels(delta int) {
+	limit := max(0, model.player.GetChannelCount()-model.visibleChannels())
+	model.firstChannel = min(limit, max(0, model.firstChannel+delta))
+}
+
+func (model *trackerTUI) patternLines(height int) []string {
+	if height < 1 {
+		return nil
+	}
+	lastChannel := min(model.firstChannel+model.visibleChannels(), model.player.GetChannelCount())
+	var header strings.Builder
+	header.WriteString(" Row")
+	for channel := model.firstChannel; channel < lastChannel; channel++ {
+		fmt.Fprintf(&header, " %02d ", channel+1)
+	}
+	lines := []string{header.String()}
+
+	// Keep the current row near the middle, without scrolling past either end.
+	visibleRows := min(height-1, len(model.patternRows))
+	start := min(max(0, model.row-visibleRows/2), len(model.patternRows)-visibleRows)
+	for row := start; row < start+visibleRows; row++ {
+		var line strings.Builder
+		marker := ' '
+		if row == model.row {
+			marker = '>'
+		}
+		fmt.Fprintf(&line, "%c%03d", marker, row)
+		for channel := model.firstChannel; channel < lastChannel; channel++ {
+			fmt.Fprintf(&line, " %-3s", model.patternRows[row][channel])
+		}
+		text := line.String()
+		if row == model.row {
+			text = ansi.NewStyle(ansi.AttrReverse).Styled(text)
+		}
+		lines = append(lines, text)
+	}
+	return lines
+}
+
 func (model *trackerTUI) View() tea.View {
 	name := strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -190,11 +260,15 @@ func (model *trackerTUI) View() tea.View {
 	if model.row >= 0 {
 		row = fmt.Sprintf("%02d", model.row)
 	}
+	controls := "-/= Volume  ←/→ Order  r Restart  q Quit"
+	if model.player.GetChannelCount() > model.visibleChannels() {
+		controls += "  [/] Channels"
+	}
 	lines := []string{
 		"Song: " + name,
 		fmt.Sprintf("Order: %d/%d  Pattern: %d  Row: %s", model.order, model.player.GetSongLength(), model.pattern, row),
 		fmt.Sprintf("Speed: %d  BPM: %d  Volume: %d%%", model.player.GetSpeed(), model.player.GetBPM(), model.volume),
-		"-/= Volume  ←/→ Order  r Restart  q Quit",
+		controls,
 		"Frequency (low → high)",
 	}
 	barHeight := 4
@@ -202,19 +276,7 @@ func (model *trackerTUI) View() tea.View {
 		barHeight = 1
 	}
 	lines = append(lines, model.spectrumLines(barHeight)...)
-	lines = append(lines, "Notes (channel: note)")
-	columns := max(1, model.width/8)
-	for start := 0; start < len(model.notes); start += columns {
-		var line strings.Builder
-		for channel := start; channel < min(start+columns, len(model.notes)); channel++ {
-			note := model.notes[channel]
-			if note == "" {
-				note = "..."
-			}
-			fmt.Fprintf(&line, "%02d: %-3s ", channel+1, note)
-		}
-		lines = append(lines, line.String())
-	}
+	lines = append(lines, model.patternLines(model.height-len(lines))...)
 	lines = lines[:min(len(lines), model.height)]
 	for index, line := range lines {
 		lines[index] = ansi.Truncate(line, model.width, "")

@@ -12,13 +12,15 @@ import (
 )
 
 func testTUI() *trackerTUI {
+	first := make([][]s3m.Note, 64)
+	first[0] = []s3m.Note{{ChangeNote: true, Note: 0}}
+	first[1] = []s3m.Note{{}, {ChangeNote: true, Note: 7}}
+	second := make([][]s3m.Note, 64)
+	second[0] = []s3m.Note{{ChangeNote: true, Note: 4}, {ChangeNote: true, Note: 254}}
 	file := &s3m.S3MFile{
 		Name: "Demo\nSong", Orders: []byte{0, 1},
 		ChannelMap: map[int]int{0: 0, 1: 1},
-		Patterns: []s3m.Pattern{
-			{Rows: [][]s3m.Note{{{ChangeNote: true, Note: 0}}}},
-			{Rows: [][]s3m.Note{{{ChangeNote: true, Note: 4}, {ChangeNote: true, Note: 254}}}},
-		},
+		Patterns:   []s3m.Pattern{{Rows: first}, {Rows: second}},
 	}
 	return newTrackerTUI(s3m.MakePlayer(file, 48000), 48000)
 }
@@ -28,7 +30,7 @@ func TestTUIShowsPlaybackRowAndSpectrum(t *testing.T) {
 	model.player.Update(1.0 / 60)
 	model.spectrum.levels[0] = 1
 	view := model.View()
-	for _, want := range []string{"Song: Demo Song", "Order: 0/2  Pattern: 0  Row: 00", "01: C-1", "02: ...", "█"} {
+	for _, want := range []string{"Song: Demo Song", "Order: 0/2  Pattern: 0  Row: 00", "\x1b[7m>000 C-1 ...", " 001 ... G-1", "█"} {
 		if !strings.Contains(view.Content, want) {
 			t.Errorf("view missing %q:\n%s", want, view.Content)
 		}
@@ -67,19 +69,51 @@ func TestTUIPlaybackKeys(t *testing.T) {
 
 	press(tea.KeyRight)
 	model.player.Update(1.0 / 60)
-	if model.order != 1 || model.notes[0] != "E-1" || model.notes[1] != "^^^" {
-		t.Fatalf("after right: order %d, notes %v", model.order, model.notes)
+	if model.order != 1 || !strings.Contains(model.View().Content, ">000 E-1 ^^^") {
+		t.Fatalf("after right:\n%s", model.View().Content)
 	}
 	press(tea.KeyLeft)
-	if model.order != 0 || model.row != -1 || model.notes[0] != "" {
-		t.Fatalf("after left: order %d, row %d, notes %v", model.order, model.row, model.notes)
+	if model.order != 0 || model.row != -1 || !strings.Contains(model.View().Content, " 000 C-1 ...") {
+		t.Fatalf("after left:\n%s", model.View().Content)
 	}
 
 	press(tea.KeyRight)
 	oldPlayer := model.player
 	press('r')
 	model.player.Update(1.0 / 60)
-	if model.player == oldPlayer || model.order != 0 || model.row != 0 || model.notes[0] != "C-1" || model.volume != 100 {
-		t.Fatalf("after restart: order %d, row %d, notes %v, volume %d", model.order, model.row, model.notes, model.volume)
+	if model.player == oldPlayer || model.order != 0 || model.volume != 100 || !strings.Contains(model.View().Content, ">000 C-1 ...") {
+		t.Fatalf("after restart:\n%s", model.View().Content)
+	}
+}
+
+func TestTUIPatternScrollsWithPlayback(t *testing.T) {
+	model := testTUI()
+	model.player.Update(2) // 120 ms per row: currently on row 16.
+	lines := model.patternLines(7)
+	if len(lines) != 7 || !strings.HasPrefix(lines[1], " 013") || !strings.HasPrefix(lines[4], "\x1b[7m>016") {
+		t.Fatalf("viewport did not follow the playing row: %q", lines)
+	}
+	model.player.Update(5.65)
+	lines = model.patternLines(7)
+	if len(lines) != 7 || !strings.HasPrefix(lines[1], " 058") || !strings.HasPrefix(lines[6], "\x1b[7m>063") {
+		t.Fatalf("viewport did not stop at the end of the pattern: %q", lines)
+	}
+	model.player.Update(.1)
+	if !strings.Contains(model.View().Content, "\x1b[7m>000 E-1 ^^^") {
+		t.Fatalf("viewport did not follow the new pattern:\n%s", model.View().Content)
+	}
+}
+
+func TestTUIPatternScrollsChannelsInNarrowTerminal(t *testing.T) {
+	model := testTUI()
+	model.Update(tea.WindowSizeMsg{Width: 8, Height: 24})
+	model.Update(tea.KeyPressMsg{Code: ']'})
+	lines := model.patternLines(3)
+	if lines[0] != " Row 02 " || lines[2] != " 001 G-1" {
+		t.Fatalf("viewport did not scroll to channel 2: %q", lines)
+	}
+	model.Update(tea.WindowSizeMsg{Width: 12, Height: 24})
+	if header := model.patternLines(1)[0]; header != " Row 01  02 " {
+		t.Fatalf("viewport did not reset on widening: %q", header)
 	}
 }
