@@ -52,6 +52,7 @@ type trackerTUI struct {
 	row, order, pattern int
 	patternRows         [][]tuiNote
 	firstChannel        int
+	firstInstrument     int
 	notesOnly           bool
 }
 
@@ -171,6 +172,7 @@ func (model *trackerTUI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		model.width, model.height = max(1, msg.Width), max(1, msg.Height)
 		model.scrollChannels(0)
+		model.scrollInstruments(0)
 	case tuiTick:
 		if model.err = model.refreshSpectrum(time.Time(msg)); model.err != nil {
 			return model, tea.Quit
@@ -192,6 +194,10 @@ func (model *trackerTUI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "tab":
 			model.notesOnly = !model.notesOnly
 			model.scrollChannels(0)
+		case "up":
+			model.scrollInstruments(-1)
+		case "down":
+			model.scrollInstruments(1)
 		case "[":
 			model.scrollChannels(-1)
 		case "]":
@@ -242,13 +248,17 @@ func (model *trackerTUI) spectrumLines(height int) []string {
 }
 
 const (
-	tuiRowWidth        = 4
-	tuiNoteWidth       = 3
-	tuiInstrumentWidth = 2
+	tuiRowWidth         = 4
+	tuiNoteWidth        = 3
+	tuiInstrumentWidth  = 2
+	tuiInstrumentBoxGap = 2
+	tuiInstrumentBoxMin = 22
+	tuiInstrumentBoxMax = 32
 )
 
 type tuiChannelLayout struct {
 	count, width       int
+	instrumentBoxWidth int
 	gap, instrumentGap string
 	showInstruments    bool
 }
@@ -264,6 +274,12 @@ func (model *trackerTUI) channelLayout() tuiChannelLayout {
 	if layout.count == 0 {
 		return layout
 	}
+	// The side panel uses spare room, never space needed for a channel.
+	minPanelSpace := tuiInstrumentBoxGap + tuiInstrumentBoxMin
+	reservePanel := model.patternHeight() >= 3 && available-layout.count*layout.width >= minPanelSpace
+	if reservePanel {
+		available -= minPanelSpace
+	}
 	// Pack whole columns first. Only add spacing if it won't hide a channel.
 	if available >= layout.count*(layout.width+1) {
 		layout.gap = " "
@@ -273,12 +289,32 @@ func (model *trackerTUI) channelLayout() tuiChannelLayout {
 		layout.instrumentGap = " "
 		layout.width++
 	}
+	if reservePanel {
+		layout.instrumentBoxWidth = min(tuiInstrumentBoxMax, tuiInstrumentBoxMin+available-layout.count*layout.width)
+	}
 	return layout
 }
 
 func (model *trackerTUI) scrollChannels(delta int) {
 	limit := model.player.GetChannelCount() - model.channelLayout().count
 	model.firstChannel = min(limit, max(0, model.firstChannel+delta))
+}
+
+func (model *trackerTUI) spectrumRows() int {
+	if model.height < 16 {
+		return 1
+	}
+	return 4
+}
+
+func (model *trackerTUI) patternHeight() int {
+	const headerRows = 4
+	return model.height - headerRows - model.spectrumRows()
+}
+
+func (model *trackerTUI) scrollInstruments(delta int) {
+	limit := max(0, model.player.GetChannelCount()-max(0, model.patternHeight()-2))
+	model.firstInstrument = min(limit, max(0, model.firstInstrument+delta))
 }
 
 func (model *trackerTUI) patternLines(height, playingRow int, rows [][]tuiNote) []string {
@@ -339,20 +375,63 @@ func (model *trackerTUI) patternLines(height, playingRow int, rows [][]tuiNote) 
 	return lines
 }
 
-func (model *trackerTUI) View() tea.View {
-	name := strings.TrimSpace(strings.Map(func(r rune) rune {
+func tuiLabel(name string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
 		}
 		return r
-	}, model.player.GetName()))
+	}, name))
+}
+
+func tuiInstrumentBox(names []string, first, width, height int) []string {
+	inner := width - 2
+	last := min(first+height-2, len(names))
+	title := " Instruments "
+	if first > 0 || last < len(names) {
+		title = " Instruments ↑/↓ "
+	}
+	lines := []string{tuiColumnsStyle.Styled("┌" + title + strings.Repeat("─", inner-ansi.StringWidth(title)) + "┐")}
+	for channel := first; channel < last; channel++ {
+		name := tuiLabel(names[channel])
+		if name == "" {
+			name = "—"
+		}
+		line := ansi.Truncate(fmt.Sprintf(" %02d %s", channel+1, name), inner, "…")
+		lines = append(lines, "│"+line+strings.Repeat(" ", inner-ansi.StringWidth(line))+"│")
+	}
+	return append(lines, "└"+strings.Repeat("─", inner)+"┘")
+}
+
+func joinTUIPanels(pattern, box []string, patternWidth int) []string {
+	lines := make([]string, max(len(pattern), len(box)))
+	copy(lines, pattern)
+	for index, line := range box {
+		padding := max(0, patternWidth+tuiInstrumentBoxGap-ansi.StringWidth(lines[index]))
+		lines[index] += strings.Repeat(" ", padding) + line
+	}
+	return lines
+}
+
+func (model *trackerTUI) View() tea.View {
+	name := tuiLabel(model.player.GetName())
 	if name == "" {
 		name = "(untitled)"
 	}
+	layout := model.channelLayout()
 	model.playbackMu.Lock()
 	playingRow, order, pattern := model.row, model.order, model.pattern
 	rows := model.patternRows // Immutable after capture; safe to format outside the lock.
 	speed, bpm := model.player.GetSpeed(), model.player.GetBPM()
+	var instruments []string
+	if layout.instrumentBoxWidth > 0 {
+		if source, ok := model.player.(interface{ GetPlayingInstrumentName(int) string }); ok {
+			instruments = make([]string, model.player.GetChannelCount())
+			for index := range instruments {
+				instruments[index] = source.GetPlayingInstrumentName(index)
+			}
+		}
+	}
 	model.playbackMu.Unlock()
 	row := "--"
 	if playingRow >= 0 {
@@ -365,7 +444,7 @@ func (model *trackerTUI) View() tea.View {
 		rowTime = fmt.Sprintf("%g", math.Round(ms*10)/10)
 	}
 	controls := "-/= Volume  ←/→ Order  r Restart  q Quit  Tab Notes/Inst"
-	if model.player.GetChannelCount() > model.channelLayout().count {
+	if model.player.GetChannelCount() > layout.count {
 		controls += "  [/] Channels"
 	}
 	lines := []string{
@@ -374,12 +453,14 @@ func (model *trackerTUI) View() tea.View {
 		fmt.Sprintf("Speed: %d  BPM: %d  %s ms/row  Volume: %d%%", speed, bpm, rowTime, model.volume),
 		controls,
 	}
-	barHeight := 4
-	if model.height < 16 {
-		barHeight = 1
+	lines = append(lines, model.spectrumLines(model.spectrumRows())...)
+	height := model.patternHeight()
+	grid := model.patternLines(height, playingRow, rows)
+	if len(instruments) > 0 {
+		box := tuiInstrumentBox(instruments, model.firstInstrument, layout.instrumentBoxWidth, height)
+		grid = joinTUIPanels(grid, box, tuiRowWidth+layout.count*layout.width)
 	}
-	lines = append(lines, model.spectrumLines(barHeight)...)
-	lines = append(lines, model.patternLines(model.height-len(lines), playingRow, rows)...)
+	lines = append(lines, grid...)
 	lines = lines[:min(len(lines), model.height)]
 	for index, line := range lines {
 		lines[index] = ansi.Truncate(line, model.width, "")

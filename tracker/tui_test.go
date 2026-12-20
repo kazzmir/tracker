@@ -170,6 +170,43 @@ func TestTUIPatternScrollsChannelsInNarrowTerminal(t *testing.T) {
 	}
 }
 
+func TestTUIInstrumentBoxShowsPlayingVoicesWhenItFits(t *testing.T) {
+	rows := make([][]s3m.Note, 64)
+	rows[0] = []s3m.Note{
+		{ChangeNote: true, Note: 0x40, ChangeSample: true, SampleNumber: 1},
+		{ChangeNote: true, Note: 0x40, ChangeSample: true, SampleNumber: 2},
+	}
+	rows[1] = []s3m.Note{{ChangeNote: true, Note: 254}}
+	file := &s3m.S3MFile{
+		Orders: []byte{0}, ChannelMap: map[int]int{0: 0, 1: 1}, Patterns: []s3m.Pattern{{Rows: rows}},
+		Instruments: []s3m.Instrument{
+			{Name: "Bass", MiddleC: 8363, Loop: true, LoopEnd: 4, Data: []float32{0, 1, 0, -1}},
+			{Name: "Drum\nKit", MiddleC: 8363, Loop: true, LoopEnd: 4, Data: []float32{0, 1, 0, -1}},
+		},
+	}
+	model := newTrackerTUI(s3m.MakePlayer(file, 48000), 48000)
+	model.player.Update(.03)
+	view := func() string { return ansi.Strip(model.View().Content) }
+	for _, want := range []string{"Row", "┌ Instruments", "│ 01 Bass", "│ 02 Drum Kit"} {
+		if !strings.Contains(view(), want) {
+			t.Fatalf("missing %q:\n%s", want, view())
+		}
+	}
+	model.player.Update(.11)
+	if !strings.Contains(view(), "│ 01 —") || !strings.Contains(view(), "│ 02 Drum Kit") {
+		t.Fatalf("expected only the sustained voice to be named:\n%s", view())
+	}
+	model.Update(tea.WindowSizeMsg{Width: 60, Height: 8})
+	model.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	if !strings.Contains(view(), "│ 02 Drum Kit") || strings.Contains(view(), "│ 01 —") {
+		t.Fatalf("instrument box did not scroll:\n%s", view())
+	}
+	model.Update(tea.WindowSizeMsg{Width: 28, Height: 24})
+	if strings.Contains(view(), "┌ Instruments") || model.channelLayout().count != 2 {
+		t.Fatalf("instrument box should yield to the channel grid:\n%s", view())
+	}
+}
+
 func TestTUIUsesCompactColumnsWhenSpaceIsLimited(t *testing.T) {
 	channelMap := make(map[int]int)
 	for ch := range 32 {

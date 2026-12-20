@@ -27,6 +27,9 @@ order, `r` to restart the song, or `q` to quit. Each channel shows the note and
 its hexadecimal instrument or sample ID. Press `Tab` to toggle between notes
 only and notes with instrument IDs. The grid drops extra spacing before hiding
 channels, so more columns fit on screen. Use `[` and `]` to scroll across the rest.
+When there's room to the right of the grid, the **Instruments** box shows the
+instrument or sample currently playing on each channel. Use `↑` and `↓` to scroll
+the box if the list is taller than the screen.
 
 Or render the file to a wav output
 ```
