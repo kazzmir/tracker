@@ -49,6 +49,7 @@ type trackerTUI struct {
 	row, order, pattern int
 	patternRows         [][]tuiNote
 	firstChannel        int
+	notesOnly           bool
 }
 
 func newTrackerTUI(player TrackerPlayer, rate int) *trackerTUI {
@@ -185,6 +186,9 @@ func (model *trackerTUI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if model.output != nil {
 				model.output.SetVolume(float64(model.volume) / 100)
 			}
+		case "tab":
+			model.notesOnly = !model.notesOnly
+			model.scrollChannels(0)
 		case "[":
 			model.scrollChannels(-1)
 		case "]":
@@ -242,8 +246,8 @@ const (
 
 func (model *trackerTUI) channelWidth() int {
 	const fullWidth = tuiNoteWidth + tuiInstrumentWidth
-	if model.width < tuiRowWidth+fullWidth {
-		return tuiNoteWidth // Keep the pitch visible in very narrow terminals.
+	if model.notesOnly || model.width < tuiRowWidth+fullWidth {
+		return tuiNoteWidth // Also keep the pitch visible in very narrow terminals.
 	}
 	return fullWidth
 }
@@ -320,7 +324,7 @@ func (model *trackerTUI) View() tea.View {
 	if playingRow >= 0 {
 		row = fmt.Sprintf("%02X", playingRow)
 	}
-	controls := "-/= Volume  ←/→ Order  r Restart  q Quit"
+	controls := "-/= Volume  ←/→ Order  r Restart  q Quit  Tab Notes/Inst"
 	if model.player.GetChannelCount() > model.visibleChannels() {
 		controls += "  [/] Channels"
 	}

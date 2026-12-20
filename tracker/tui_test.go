@@ -112,6 +112,26 @@ func TestTUIPatternScrollsWithPlayback(t *testing.T) {
 	}
 }
 
+func TestTUITabTogglesInstrumentColumns(t *testing.T) {
+	model := testTUI()
+	model.Update(tea.WindowSizeMsg{Width: 15, Height: 24})
+	line := func() string {
+		return ansi.Strip(model.patternLines(2, model.row, model.patternRows)[1])
+	}
+	if got := line(); got != " 000 C-1 2A" {
+		t.Fatalf("expected notes and instruments by default, got %q", got)
+	}
+	model.Update(tea.KeyPressMsg{Code: ']'})
+	model.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if got := line(); got != " 000 C-1 ..." {
+		t.Fatalf("expected both note-only columns after Tab, got %q", got)
+	}
+	model.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if got := line(); got != " 000 C-1 2A" {
+		t.Fatalf("expected instruments again after Tab, got %q", got)
+	}
+}
+
 func TestTUIPatternScrollsChannelsInNarrowTerminal(t *testing.T) {
 	model := testTUI()
 	// One cell fits at 17 columns; the second fits as soon as we reach 18.
