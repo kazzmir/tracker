@@ -23,8 +23,9 @@ To play in the terminal without opening a graphical window:
 The terminal view shows song information, cyan frequency bars, and a scrolling
 pattern with hexadecimal row numbers and the current row highlighted. Press `-`
 or `=` to lower or raise the volume, `←` or `→` to move to the previous or next
-order, `r` to restart the song, or `q` to quit. Use `[` and `]` to scroll across
-channels that don't fit on screen.
+order, `r` to restart the song, or `q` to quit. Each channel shows the note and
+its hexadecimal instrument or sample ID. The grid fits as many columns as the
+terminal width allows; use `[` and `]` to scroll across the rest.
 
 Or render the file to a wav output
 ```

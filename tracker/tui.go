@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -46,7 +47,7 @@ type trackerTUI struct {
 
 	width, height       int
 	row, order, pattern int
-	patternRows         [][]string
+	patternRows         [][]tuiNote
 	firstChannel        int
 }
 
@@ -72,6 +73,11 @@ func (model *trackerTUI) bindPlayer(player TrackerPlayer) {
 	})
 }
 
+type tuiNote struct {
+	name       string
+	instrument string
+}
+
 func (model *trackerTUI) capturePattern(pattern int) {
 	model.pattern = pattern
 	model.patternRows = nil
@@ -79,16 +85,23 @@ func (model *trackerTUI) capturePattern(pattern int) {
 		return
 	}
 	player := model.player
-	model.patternRows = make([][]string, player.GetPatternRowCount())
+	model.patternRows = make([][]tuiNote, player.GetPatternRowCount())
 	for row := range model.patternRows {
-		notes := make([]string, player.GetChannelCount())
+		notes := make([]tuiNote, player.GetChannelCount())
 		for channel := range notes {
-			notes[channel] = "..."
+			cell := tuiNote{name: "...", instrument: ".."}
 			if note, ok := player.GetRowNoteInfo(channel, row); ok {
 				if name := note.GetName(); name != "" && name != "---" {
-					notes[channel] = name
+					cell.name = name
+				}
+				// Instrument IDs are bytes. Two hex digits keep the columns compact.
+				if sample := strings.TrimSpace(note.GetSampleName()); sample != "" && sample[0] >= '0' && sample[0] <= '9' {
+					if id, err := strconv.ParseUint(sample, 10, 8); err == nil && id != 0 {
+						cell.instrument = fmt.Sprintf("%02X", id)
+					}
 				}
 			}
+			notes[channel] = cell
 		}
 		model.patternRows[row] = notes
 	}
@@ -221,10 +234,22 @@ func (model *trackerTUI) spectrumLines(height int) []string {
 	return lines
 }
 
-const tuiRowWidth, tuiNoteWidth = 4, 4
+const (
+	tuiRowWidth        = 4
+	tuiNoteWidth       = 4 // Space and three-character pitch.
+	tuiInstrumentWidth = 3 // Space and two hex digits.
+)
+
+func (model *trackerTUI) channelWidth() int {
+	const fullWidth = tuiNoteWidth + tuiInstrumentWidth
+	if model.width < tuiRowWidth+fullWidth {
+		return tuiNoteWidth // Keep the pitch visible in very narrow terminals.
+	}
+	return fullWidth
+}
 
 func (model *trackerTUI) visibleChannels() int {
-	return max(0, (model.width-tuiRowWidth)/tuiNoteWidth)
+	return max(0, (model.width-tuiRowWidth)/model.channelWidth())
 }
 
 func (model *trackerTUI) scrollChannels(delta int) {
@@ -232,15 +257,16 @@ func (model *trackerTUI) scrollChannels(delta int) {
 	model.firstChannel = min(limit, max(0, model.firstChannel+delta))
 }
 
-func (model *trackerTUI) patternLines(height, playingRow int, rows [][]string) []string {
+func (model *trackerTUI) patternLines(height, playingRow int, rows [][]tuiNote) []string {
 	if height < 1 {
 		return nil
 	}
 	lastChannel := min(model.firstChannel+model.visibleChannels(), model.player.GetChannelCount())
+	width := model.channelWidth()
 	var header strings.Builder
 	header.WriteString(" Row")
 	for channel := model.firstChannel; channel < lastChannel; channel++ {
-		fmt.Fprintf(&header, " %02d ", channel+1)
+		fmt.Fprintf(&header, " %02d%s", channel+1, strings.Repeat(" ", width-3))
 	}
 	lines := []string{tuiColumnsStyle.Styled(header.String())}
 
@@ -256,11 +282,15 @@ func (model *trackerTUI) patternLines(height, playingRow int, rows [][]string) [
 		fmt.Fprintf(&line, "%c%03X", marker, row)
 		for channel := model.firstChannel; channel < lastChannel; channel++ {
 			note := rows[row][channel]
-			cell := fmt.Sprintf(" %-3s", note)
-			if row != playingRow && note != "..." {
-				cell = tuiNoteStyle.Styled(cell)
+			pitch := fmt.Sprintf(" %-3.3s", note.name)
+			if row != playingRow && note.name != "..." {
+				pitch = tuiNoteStyle.Styled(pitch)
 			}
-			line.WriteString(cell)
+			line.WriteString(pitch)
+			if width > tuiNoteWidth {
+				line.WriteByte(' ')
+				line.WriteString(note.instrument)
+			}
 		}
 		text := line.String()
 		if row == playingRow {
