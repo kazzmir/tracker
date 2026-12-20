@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -24,14 +25,16 @@ func nextTUITick() tea.Cmd {
 }
 
 type trackerTUI struct {
-	player   TrackerPlayer
-	rate     int
-	audio    *oto.Context
-	channels []*oto.Player
-	spectrum *spectrum
-	volume   int
-	lastTick time.Time
-	err      error
+	player     TrackerPlayer
+	rate       int
+	audio      *oto.Context
+	output     *oto.Player
+	pcm        *tuiPCM
+	spectrum   *spectrum
+	volume     int
+	lastTick   time.Time
+	err        error
+	playbackMu sync.Mutex // Guards synthesis and the playback snapshot read by View.
 
 	width, height       int
 	row, order, pattern int
@@ -90,42 +93,49 @@ func (model *trackerTUI) clearPlaybackView() {
 	model.lastTick = time.Time{}
 }
 
-func (model *trackerTUI) closeAudio() {
-	for _, channel := range model.channels {
-		channel.Close()
-	}
-	model.channels = nil
+func (model *trackerTUI) newPCM() *tuiPCM {
+	player := model.player
+	return newTUIPCM(model.rate, func(frames int) {
+		model.playbackMu.Lock()
+		defer model.playbackMu.Unlock()
+		player.Update(float32(frames) / float32(model.rate))
+	}, player.GetChannelReaders())
 }
 
-func (model *trackerTUI) advance(now time.Time) error {
+func (model *trackerTUI) openAudio() {
+	if model.audio == nil {
+		return
+	}
+	model.pcm = model.newPCM()
+	model.output = model.audio.NewPlayer(model.pcm)
+	model.output.SetBufferSize((model.rate / 20) * stereoFrameBytes) // 50 ms, frame aligned.
+	model.output.SetVolume(float64(model.volume) / 100)
+	model.output.Play()
+}
+
+func (model *trackerTUI) closeAudio() {
+	if model.output != nil {
+		// Wait for any in-flight synthesis before changing or replacing the player.
+		model.output.PauseAndStopReading()
+		model.output.Close()
+		model.output = nil
+		model.pcm = nil
+	}
+}
+
+func (model *trackerTUI) refreshSpectrum(now time.Time) error {
 	if err := model.audio.Err(); err != nil {
 		return err
 	}
-	firstTick := model.lastTick.IsZero()
-	elapsed := min(now.Sub(model.lastTick), 100*time.Millisecond)
-	if firstTick {
-		// Prime the channel buffers before handing them to the device.
-		elapsed = 2 * tuiFrame
+	if err := model.output.Err(); err != nil {
+		return err
+	}
+	elapsed := now.Sub(model.lastTick)
+	if model.lastTick.IsZero() {
+		elapsed = tuiFrame
 	}
 	model.lastTick = now
-	model.player.Update(float32(elapsed.Seconds()))
-	gain := float64(model.volume) / 100
-	if firstTick {
-		for _, reader := range model.player.GetChannelReaders() {
-			channel := model.audio.NewPlayer(playbackPCM{reader})
-			channel.SetBufferSize(model.rate * 8 / 50) // 20 ms of stereo float32 PCM
-			channel.SetVolume(gain)
-			model.channels = append(model.channels, channel)
-			channel.Play()
-		}
-	}
-	for _, channel := range model.channels {
-		if err := channel.Err(); err != nil {
-			return err
-		}
-	}
-	source, _ := model.player.(spectrumSource)
-	model.spectrum.update(source, gain, elapsed.Seconds())
+	model.spectrum.update(model.pcm, float64(model.volume)/100, elapsed.Seconds())
 	return nil
 }
 
@@ -137,7 +147,7 @@ func (model *trackerTUI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		model.width, model.height = max(1, msg.Width), max(1, msg.Height)
 		model.scrollChannels(0)
 	case tuiTick:
-		if model.err = model.advance(time.Time(msg)); model.err != nil {
+		if model.err = model.refreshSpectrum(time.Time(msg)); model.err != nil {
 			return model, tea.Quit
 		}
 		return model, nextTUITick()
@@ -151,8 +161,8 @@ func (model *trackerTUI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				delta = -delta
 			}
 			model.volume = min(100, max(0, model.volume+delta))
-			for _, channel := range model.channels {
-				channel.SetVolume(float64(model.volume) / 100)
+			if model.output != nil {
+				model.output.SetVolume(float64(model.volume) / 100)
 			}
 		case "[":
 			model.scrollChannels(-1)
@@ -169,11 +179,13 @@ func (model *trackerTUI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				player.DiscardAudio()
 			}
 			model.clearPlaybackView()
+			model.openAudio()
 		case "r":
+			model.closeAudio()
 			if player := restartPlayback(model.player, model.rate); player != nil {
-				model.closeAudio()
 				model.bindPlayer(player)
 			}
+			model.openAudio()
 		}
 	}
 	return model, nil
@@ -212,7 +224,7 @@ func (model *trackerTUI) scrollChannels(delta int) {
 	model.firstChannel = min(limit, max(0, model.firstChannel+delta))
 }
 
-func (model *trackerTUI) patternLines(height int) []string {
+func (model *trackerTUI) patternLines(height, playingRow int, rows [][]string) []string {
 	if height < 1 {
 		return nil
 	}
@@ -225,20 +237,20 @@ func (model *trackerTUI) patternLines(height int) []string {
 	lines := []string{header.String()}
 
 	// Keep the current row near the middle, without scrolling past either end.
-	visibleRows := min(height-1, len(model.patternRows))
-	start := min(max(0, model.row-visibleRows/2), len(model.patternRows)-visibleRows)
+	visibleRows := min(height-1, len(rows))
+	start := min(max(0, playingRow-visibleRows/2), len(rows)-visibleRows)
 	for row := start; row < start+visibleRows; row++ {
 		var line strings.Builder
 		marker := ' '
-		if row == model.row {
+		if row == playingRow {
 			marker = '>'
 		}
 		fmt.Fprintf(&line, "%c%03d", marker, row)
 		for channel := model.firstChannel; channel < lastChannel; channel++ {
-			fmt.Fprintf(&line, " %-3s", model.patternRows[row][channel])
+			fmt.Fprintf(&line, " %-3s", rows[row][channel])
 		}
 		text := line.String()
-		if row == model.row {
+		if row == playingRow {
 			text = ansi.NewStyle(ansi.AttrReverse).Styled(text)
 		}
 		lines = append(lines, text)
@@ -256,9 +268,14 @@ func (model *trackerTUI) View() tea.View {
 	if name == "" {
 		name = "(untitled)"
 	}
+	model.playbackMu.Lock()
+	playingRow, order, pattern := model.row, model.order, model.pattern
+	rows := model.patternRows // Immutable after capture; safe to format outside the lock.
+	speed, bpm := model.player.GetSpeed(), model.player.GetBPM()
+	model.playbackMu.Unlock()
 	row := "--"
-	if model.row >= 0 {
-		row = fmt.Sprintf("%02d", model.row)
+	if playingRow >= 0 {
+		row = fmt.Sprintf("%02d", playingRow)
 	}
 	controls := "-/= Volume  ←/→ Order  r Restart  q Quit"
 	if model.player.GetChannelCount() > model.visibleChannels() {
@@ -266,8 +283,8 @@ func (model *trackerTUI) View() tea.View {
 	}
 	lines := []string{
 		"Song: " + name,
-		fmt.Sprintf("Order: %d/%d  Pattern: %d  Row: %s", model.order, model.player.GetSongLength(), model.pattern, row),
-		fmt.Sprintf("Speed: %d  BPM: %d  Volume: %d%%", model.player.GetSpeed(), model.player.GetBPM(), model.volume),
+		fmt.Sprintf("Order: %d/%d  Pattern: %d  Row: %s", order, model.player.GetSongLength(), pattern, row),
+		fmt.Sprintf("Speed: %d  BPM: %d  Volume: %d%%", speed, bpm, model.volume),
 		controls,
 		"Frequency (low → high)",
 	}
@@ -276,7 +293,7 @@ func (model *trackerTUI) View() tea.View {
 		barHeight = 1
 	}
 	lines = append(lines, model.spectrumLines(barHeight)...)
-	lines = append(lines, model.patternLines(model.height-len(lines))...)
+	lines = append(lines, model.patternLines(model.height-len(lines), playingRow, rows)...)
 	lines = lines[:min(len(lines), model.height)]
 	for index, line := range lines {
 		lines[index] = ansi.Truncate(line, model.width, "")
@@ -307,6 +324,7 @@ func runTUI(player TrackerPlayer, rate int, quit context.Context) error {
 	model := newTrackerTUI(player, rate)
 	model.audio = audio
 	defer model.closeAudio()
+	model.openAudio()
 	program := tea.NewProgram(model, tea.WithContext(quit), tea.WithoutSignalHandler())
 	if _, err := program.Run(); err != nil {
 		return err

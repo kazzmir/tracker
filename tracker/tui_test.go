@@ -89,12 +89,12 @@ func TestTUIPlaybackKeys(t *testing.T) {
 func TestTUIPatternScrollsWithPlayback(t *testing.T) {
 	model := testTUI()
 	model.player.Update(2) // 120 ms per row: currently on row 16.
-	lines := model.patternLines(7)
+	lines := model.patternLines(7, model.row, model.patternRows)
 	if len(lines) != 7 || !strings.HasPrefix(lines[1], " 013") || !strings.HasPrefix(lines[4], "\x1b[7m>016") {
 		t.Fatalf("viewport did not follow the playing row: %q", lines)
 	}
 	model.player.Update(5.65)
-	lines = model.patternLines(7)
+	lines = model.patternLines(7, model.row, model.patternRows)
 	if len(lines) != 7 || !strings.HasPrefix(lines[1], " 058") || !strings.HasPrefix(lines[6], "\x1b[7m>063") {
 		t.Fatalf("viewport did not stop at the end of the pattern: %q", lines)
 	}
@@ -108,12 +108,12 @@ func TestTUIPatternScrollsChannelsInNarrowTerminal(t *testing.T) {
 	model := testTUI()
 	model.Update(tea.WindowSizeMsg{Width: 8, Height: 24})
 	model.Update(tea.KeyPressMsg{Code: ']'})
-	lines := model.patternLines(3)
+	lines := model.patternLines(3, model.row, model.patternRows)
 	if lines[0] != " Row 02 " || lines[2] != " 001 G-1" {
 		t.Fatalf("viewport did not scroll to channel 2: %q", lines)
 	}
 	model.Update(tea.WindowSizeMsg{Width: 12, Height: 24})
-	if header := model.patternLines(1)[0]; header != " Row 01  02 " {
+	if header := model.patternLines(1, model.row, model.patternRows)[0]; header != " Row 01  02 " {
 		t.Fatalf("viewport did not reset on widening: %q", header)
 	}
 }
